@@ -1,23 +1,32 @@
 """기업 내부 데이터 관리 — 월별 재무 조회/수정 + Excel/CSV 업로드"""
+import csv
+import hashlib
 import io
-from datetime import datetime
+import json
+import math
+import re
+from datetime import date
+from typing import Annotated
 
 import pandas as pd
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import WithJsonSchema
+from sqlalchemy import String, func, update
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import audit, get_current_user, require_write
 from ..models import (
-    CustomerMonthly, FinancialMonthly, MaterialPurchase, ProductMonthly,
-    UploadRecord, User,
+    Company, CustomerMonthly, FinancialMonthly, MaterialPurchase, ProductMonthly,
+    UploadRecord, User, utcnow,
 )
 from ..schemas import (
     CustomerMonthlyIn, MaterialPurchaseIn, MonthlyFinancialIn, ProductMonthlyIn,
 )
 
 KIND_SCHEMA = {
+    "financial_monthly": MonthlyFinancialIn,
     "product_monthly": ProductMonthlyIn,
     "customer_monthly": CustomerMonthlyIn,
     "material_purchase": MaterialPurchaseIn,
@@ -31,16 +40,6 @@ KIND_UNIQ = {
 
 router = APIRouter(prefix="/api/financial", tags=["financial"])
 
-MONTHLY_COLS = {
-    "month": "month", "revenue": "revenue", "operating_profit": "operating_profit",
-    "raw_material_cost": "raw_material_cost", "labor_cost": "labor_cost",
-    "other_cost": "other_cost", "export_amount": "export_amount",
-    "import_amount": "import_amount", "fx_avg_rate": "fx_avg_rate",
-    "net_income": "net_income", "assets": "assets", "liabilities": "liabilities",
-    "inventory": "inventory", "borrowings": "borrowings",
-    "current_assets": "current_assets", "current_liabilities": "current_liabilities",
-}
-
 KIND_MODELS = {
     "financial_monthly": FinancialMonthly,
     "product_monthly": ProductMonthly,
@@ -53,6 +52,45 @@ KIND_LABEL = {
     "product_monthly": "제품별 실적",
     "customer_monthly": "거래처별 실적",
     "material_purchase": "원자재 구매",
+}
+
+MONTH_PATTERN = re.compile(r"(?!0000)[0-9]{4}-(0[1-9]|1[0-2])")
+NUMBER_PATTERN = re.compile(
+    r"[+-]?(?:(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+)
+TEMPLATE_HEADERS = {
+    "month": "기준 월 (YYYY-MM)",
+    "revenue": "매출액 (원)",
+    "operating_profit": "영업이익 (원)",
+    "raw_material_cost": "원자재비 (원)",
+    "labor_cost": "인건비 (원)",
+    "other_cost": "기타비용 (원)",
+    "export_amount": "수출액 (원화 환산)",
+    "import_amount": "수입액 (원화 환산)",
+    "fx_avg_rate": "월평균 원/달러 환율 (원/USD)",
+    "net_income": "순이익 (원)",
+    "assets": "자산총계 (원)",
+    "liabilities": "부채총계 (원)",
+    "inventory": "재고자산 (원)",
+    "borrowings": "차입금 (원)",
+    "current_assets": "유동자산 (원)",
+    "current_liabilities": "유동부채 (원)",
+    "product_name": "제품명",
+    "cost": "원가 (원)",
+    "customer_name": "거래처명",
+    "country": "국가",
+    "material_name": "원자재명",
+    "amount_krw": "구매 금액 (원화 환산)",
+    "currency": "결제 통화",
+}
+TEMPLATE_GUIDE = {
+    "month": "데이터가 귀속되는 월을 YYYY-MM으로 입력합니다.",
+    "revenue": "월별 총매출과 거래처별 매출은 같은 매출 인식 기준으로 입력합니다.",
+    "export_amount": "매출에 포함된 수출액을 원화로 입력합니다. 매출 대비 수출 비중의 분자입니다.",
+    "import_amount": "월별 수입액을 원화로 입력합니다.",
+    "fx_avg_rate": "해당 월의 미국 달러 1달러당 원화 평균값입니다.",
+    "amount_krw": "결제 통화와 관계없이 원화로 환산된 구매 금액을 입력합니다.",
+    "currency": "실제 결제 통화의 세 글자 코드입니다. 예: KRW, USD, JPY",
 }
 
 TEMPLATE = pd.DataFrame(columns=[
@@ -70,46 +108,86 @@ TEMPLATE.loc[1] = ["2026-11", 8800000000, 850000000, 5100000000, 1180000000,
                    18500000000, 9500000000]
 
 
+DETAIL_EXAMPLES = {
+    "product_monthly": ["2026-11", "예시 제품", 1500000, 900000],
+    "customer_monthly": ["2026-11", "예시 거래처", "KR", 1500000],
+    "material_purchase": ["2026-11", "예시 원자재", 900000, "USD"],
+}
+
+
+def _validate_month(month: str) -> None:
+    if not MONTH_PATTERN.fullmatch(month):
+        raise HTTPException(400, "월은 YYYY-MM 형식의 유효한 연월이어야 합니다.")
+
+
+def _lock_registrations(db: Session, company_id: int) -> None:
+    # 한 기업의 직접 입력·삭제·업로드를 DB에서 직렬화하여 검증 후 변경된 값을 덮어쓰지 않는다.
+    db.execute(update(Company).where(Company.id == company_id).values(id=Company.id))
+
+
+def _registration(row) -> dict:
+    return {
+        "registered_at": row.registered_at.isoformat() + "Z" if row.registered_at else None,
+        "registration_method": row.registration_method,
+    }
+
+
+@router.get("/summary")
+def month_summary(month: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _validate_month(month)
+    result = {}
+    for kind, model in KIND_MODELS.items():
+        query = db.query(model).filter(model.company_id == user.company_id, model.month == month)
+        count = query.count()
+        latest = query.filter(model.registered_at.is_not(None)).order_by(
+            model.registered_at.desc(), model.id.desc()).first()
+        name = KIND_UNIQ.get(kind)
+        invalid = query.filter(func.lower(func.trim(getattr(model, name))).in_(("", "nan"))).count() if name else 0
+        if kind == "financial_monthly":
+            invalid = max(0, count - 1)
+        result[kind] = {"count": count, "needs_review": bool(invalid), **(_registration(latest) if latest else {})}
+    return result
+
+
 @router.get("/monthly")
-def list_monthly(months: int = 36, user: User = Depends(get_current_user),
+def list_monthly(months: int = 36, month: str | None = None, user: User = Depends(get_current_user),
                  db: Session = Depends(get_db)):
-    rows = (
-        db.query(FinancialMonthly)
-        .filter(FinancialMonthly.company_id == user.company_id)
-        .order_by(FinancialMonthly.month.desc())
-        .limit(months).all()
-    )
+    query = db.query(FinancialMonthly).filter(FinancialMonthly.company_id == user.company_id)
+    if month is not None:
+        _validate_month(month)
+        query = query.filter(FinancialMonthly.month == month)
+    rows = query.order_by(FinancialMonthly.month.desc(), FinancialMonthly.id).limit(months).all()
     return [
         {"id": r.id, "month": r.month, "revenue": r.revenue,
          "operating_profit": r.operating_profit, "raw_material_cost": r.raw_material_cost,
          "labor_cost": r.labor_cost, "other_cost": r.other_cost,
          "export_amount": r.export_amount, "import_amount": r.import_amount,
-         "fx_avg_rate": r.fx_avg_rate, "net_income": r.net_income,
-         "assets": r.assets, "liabilities": r.liabilities,
+         "fx_avg_rate": r.fx_avg_rate, "net_income": r.net_income, "assets": r.assets, "liabilities": r.liabilities,
          "inventory": r.inventory, "borrowings": r.borrowings,
-         "current_assets": r.current_assets, "current_liabilities": r.current_liabilities}
+         "current_assets": r.current_assets, "current_liabilities": r.current_liabilities,
+         **_registration(r)}
         for r in rows
     ]
 
 
 @router.post("/monthly")
-def upsert_monthly(body: MonthlyFinancialIn, user: User = Depends(require_write),
+def upsert_monthly(body: Annotated[dict, WithJsonSchema(MonthlyFinancialIn.model_json_schema())],
+                   user: User = Depends(require_write),
                    db: Session = Depends(get_db)):
-    if len(body.month) != 7 or body.month[4] != "-":
-        raise HTTPException(400, "month 형식은 YYYY-MM 이어야 합니다.")
-    row = db.query(FinancialMonthly).filter(
-        FinancialMonthly.company_id == user.company_id,
-        FinancialMonthly.month == body.month).first()
+    values = _manual_values("financial_monthly", body)
+    month = values["month"]
+    _lock_registrations(db, user.company_id)
+    row = _manual_target(db, user.company_id, "financial_monthly", values)
     if row:
-        for k, v in body.model_dump(exclude={"month"}).items():
+        for k, v in values.items():
             setattr(row, k, v)
         action = "FINANCIAL_UPDATE"
     else:
-        row = FinancialMonthly(company_id=user.company_id, **body.model_dump())
+        row = FinancialMonthly(company_id=user.company_id, **values)
         db.add(row)
         action = "FINANCIAL_CREATE"
-    audit(db, user, action, "financial_monthly", body.month,
-          f"매출 {body.revenue:,.0f}원")
+    row.registered_at, row.registration_method = utcnow(), "manual"
+    audit(db, user, action, "financial_monthly", month, f"매출 {values['revenue']:,.0f}원")
     db.commit()
     db.refresh(row)
     # 데이터 변경 → 자동 분석 파이프라인 실행 (백그라운드가 아닌 동기 실행, 데모 규모상 충분)
@@ -122,9 +200,11 @@ def upsert_monthly(body: MonthlyFinancialIn, user: User = Depends(require_write)
 @router.delete("/monthly/{month}")
 def delete_monthly(month: str, user: User = Depends(require_write),
                    db: Session = Depends(get_db)):
+    _validate_month(month)
+    _lock_registrations(db, user.company_id)
     row = db.query(FinancialMonthly).filter(
         FinancialMonthly.company_id == user.company_id,
-        FinancialMonthly.month == month).first()
+        FinancialMonthly.month == month).with_for_update().first()
     if not row:
         raise HTTPException(404, "해당 월 데이터를 찾을 수 없습니다.")
     db.delete(row)
@@ -142,11 +222,13 @@ def list_records(data_kind: str, month: str | None = None,
     if not model or data_kind == "financial_monthly":
         raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {data_kind}")
     q = db.query(model).filter(model.company_id == user.company_id)
-    if month:
+    if month is not None:
+        _validate_month(month)
         q = q.filter(model.month == month)
-    rows = q.order_by(model.month.desc()).limit(200).all()
+    rows = q.order_by(model.month.desc(), model.id).limit(200).all()
     return [
-        {c.name: getattr(r, c.name) for c in model.__table__.columns if c.name != "company_id"}
+        {**{c.name: getattr(r, c.name) for c in model.__table__.columns
+            if c.name not in ("company_id", "registered_at", "registration_method")}, **_registration(r)}
         for r in rows
     ]
 
@@ -157,31 +239,22 @@ def upsert_record(data_kind: str, body: dict,
                   db: Session = Depends(get_db)):
     """제품별/거래처별/원자재 데이터 단건 등록·수정 (month + 명칭 기준 upsert)"""
     model = KIND_MODELS.get(data_kind)
-    schema = KIND_SCHEMA.get(data_kind)
     uniq = KIND_UNIQ.get(data_kind)
-    if not model or not schema:
+    if not model or not uniq:
         raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {data_kind}")
-    try:
-        data = schema(**body)
-    except Exception as e:
-        raise HTTPException(400, f"입력 형식 오류: {e}")
-    month = data.month
-    if len(month) != 7 or month[4] != "-":
-        raise HTTPException(400, "month 형식은 YYYY-MM 이어야 합니다.")
-
-    name_val = getattr(data, uniq)
-    row = db.query(model).filter(
-        model.company_id == user.company_id,
-        model.month == month,
-        getattr(model, uniq) == name_val).first()
+    values = _manual_values(data_kind, body)
+    month, name_val = values["month"], values[uniq]
+    _lock_registrations(db, user.company_id)
+    row = _manual_target(db, user.company_id, data_kind, values)
     if row:
-        for k, v in data.model_dump().items():
+        for k, v in values.items():
             setattr(row, k, v)
         action = f"{data_kind.upper()}_UPDATE"
     else:
-        row = model(company_id=user.company_id, **data.model_dump())
+        row = model(company_id=user.company_id, **values)
         db.add(row)
         action = f"{data_kind.upper()}_CREATE"
+    row.registered_at, row.registration_method = utcnow(), "manual"
     audit(db, user, action, data_kind, f"{month}/{name_val}")
     db.commit()
     db.refresh(row)
@@ -195,8 +268,9 @@ def delete_record(data_kind: str, record_id: int,
     model = KIND_MODELS.get(data_kind)
     if not model or data_kind == "financial_monthly":
         raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {data_kind}")
+    _lock_registrations(db, user.company_id)
     row = db.query(model).filter(
-        model.id == record_id, model.company_id == user.company_id).first()
+        model.id == record_id, model.company_id == user.company_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "데이터를 찾을 수 없습니다.")
     db.delete(row)
@@ -216,17 +290,30 @@ def list_uploads(user: User = Depends(get_current_user), db: Session = Depends(g
         {"id": u.id, "filename": u.filename, "file_type": u.file_type,
          "data_kind": u.data_kind, "data_kind_label": KIND_LABEL.get(u.data_kind, u.data_kind),
          "status": u.status, "row_count": u.row_count, "warnings": u.warnings,
+         "inserted": u.inserted_count, "updated": u.updated_count,
+         "unchanged": u.unchanged_count, "error_count": u.error_count,
          "error": u.error, "uploaded_by": u.uploaded_by,
-         "created_at": u.created_at.isoformat() if u.created_at else ""}
+         "created_at": u.created_at.isoformat() + "Z" if u.created_at else ""}
         for u in rows
     ]
 
 
 @router.get("/template")
-def download_template():
+def download_template(data_kind: str = "financial_monthly"):
+    if data_kind not in KIND_MODELS:
+        raise HTTPException(400, "지원하지 않는 데이터 종류입니다.")
+    fields = KIND_SCHEMA[data_kind].model_fields
+    required = _required_cols(data_kind)
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
-        TEMPLATE.to_excel(w, index=False, sheet_name="financial_monthly")
+        pd.DataFrame(columns=[TEMPLATE_HEADERS[field] for field in fields]).to_excel(w, index=False, sheet_name="데이터 입력")
+        guide = [{"컬럼명": TEMPLATE_HEADERS[field], "기존 영문명": field,
+                  "필수": "예" if field in required else "선택", "입력 기준": TEMPLATE_GUIDE.get(field, "")}
+                 for field in fields]
+        pd.DataFrame(guide).to_excel(w, index=False, sheet_name="입력 안내")
+        examples = TEMPLATE if data_kind == "financial_monthly" else pd.DataFrame(
+            [DETAIL_EXAMPLES[data_kind]], columns=list(fields))
+        examples.rename(columns=TEMPLATE_HEADERS).to_excel(w, index=False, sheet_name="데모 입력 예시")
     buf.seek(0)
     return StreamingResponse(
         buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -236,27 +323,56 @@ def download_template():
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20MB
 
 
-def _read_upload(file: UploadFile) -> pd.DataFrame:
+def _read_upload(file: UploadFile) -> tuple[pd.DataFrame, str]:
     name = (file.filename or "").lower()
-    content = file.file.read()
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, f"파일 크기가 {MAX_UPLOAD_BYTES // (1024*1024)}MB를 초과합니다.")
+    digest = hashlib.sha256(content).hexdigest()
     if name.endswith(".csv"):
-        for enc in ("utf-8-sig", "cp949", "utf-8"):
+        for enc in ("utf-8-sig", "cp949"):
             try:
-                return pd.read_csv(io.BytesIO(content), encoding=enc)
-            except Exception:
+                decoded = content.decode(enc)
+            except UnicodeDecodeError:
                 continue
-        raise HTTPException(400, "CSV 파일을 읽을 수 없습니다. 인코딩(UTF-8/CP949)을 확인하세요.")
-    if name.endswith((".xlsx", ".xls")):
+            return _read_csv(decoded), digest
+        raise HTTPException(400, "CSV 파일의 인코딩(UTF-8/CP949)을 확인하세요.")
+    if name.endswith(".xlsx"):
         try:
-            return pd.read_excel(io.BytesIO(content))
-        except Exception as e:
-            raise HTTPException(400, f"Excel 파일을 읽을 수 없습니다: {e}")
+            df = pd.read_excel(io.BytesIO(content), engine="openpyxl", dtype=object, keep_default_na=False)
+        except Exception:
+            raise HTTPException(400, "Excel 파일을 읽을 수 없습니다. .xlsx 파일을 확인하세요.")
+        df.index += 2
+        return df, digest
     raise HTTPException(400, "지원하지 않는 파일 형식입니다. .csv 또는 .xlsx 파일을 업로드하세요.")
 
 
+def _read_csv(content: str) -> pd.DataFrame:
+    reader = csv.reader(io.StringIO(content, newline=""), strict=True)
+    rows, row_numbers, wide_rows = [], [], set()
+    row_number = 1
+    try:
+        columns = next(reader, [])
+        while True:
+            row_number = reader.line_num + 1
+            cells = next(reader, None)
+            if cells is None:
+                break
+            if len(cells) > len(columns):
+                wide_rows.add(row_number)
+            rows.append(cells[:len(columns)] + [None] * max(0, len(columns) - len(cells)))
+            row_numbers.append(row_number)
+    except csv.Error:
+        raise HTTPException(400, f"{row_number}행을 읽을 수 없습니다. CSV의 쉼표와 따옴표를 확인하세요.")
+    if not columns:
+        raise HTTPException(400, "CSV의 첫 행에 열 이름을 입력하세요.")
+    df = pd.DataFrame(rows, columns=columns, index=row_numbers, dtype=object)
+    df.attrs["wide_rows"] = wide_rows
+    return df
+
+
 COL_ALIAS = {
+    **{label: field for field, label in TEMPLATE_HEADERS.items()},
     "월": "month", "월별": "month", "기간": "month",
     "매출": "revenue", "매출액": "revenue", "영업이익": "operating_profit",
     "원자재비": "raw_material_cost", "원자재": "raw_material_cost",
@@ -265,7 +381,7 @@ COL_ALIAS = {
     "제품명": "product_name", "제품": "product_name",
     "거래처": "customer_name", "거래처명": "customer_name", "국가": "country",
     "원자재명": "material_name", "원자재품목": "material_name",
-    "금액": "amount_krw", "비용": "amount_krw", "원가": "cost",
+    "금액": "amount_krw", "비용": "amount_krw", "원가": "cost", "통화": "currency",
     "순이익": "net_income", "당기순이익": "net_income",
     "자산": "assets", "자산총계": "assets",
     "부채": "liabilities", "부채총계": "liabilities",
@@ -274,142 +390,282 @@ COL_ALIAS = {
     "유동자산": "current_assets", "유동부채": "current_liabilities",
 }
 
-# NULL 허용 재무 컬럼 — 미입력 시 0이 아닌 NULL로 저장해 "데이터 부족"과 구분한다
-NULLABLE_COLS = {"net_income", "assets", "liabilities", "inventory", "borrowings",
-                 "current_assets", "current_liabilities"}
-
 
 def _required_cols(data_kind: str) -> set:
-    required = {"month"}
-    if data_kind == "financial_monthly":
-        required |= {"revenue", "operating_profit"}
-    elif data_kind == "product_monthly":
-        required |= {"product_name", "revenue", "cost"}
-    elif data_kind == "customer_monthly":
-        required |= {"customer_name", "revenue"}
-    elif data_kind == "material_purchase":
-        required |= {"material_name", "amount_krw"}
-    return required
+    return {field for field, info in KIND_SCHEMA[data_kind].model_fields.items() if info.is_required()}
 
 
-def _prepare_df(df: pd.DataFrame, data_kind: str) -> tuple[pd.DataFrame, list[str]]:
-    """컬럼 정규화·검증·형변환. 실패 시 HTTPException. 미리보기/확정이 공유한다."""
-    warnings = []
-    df.columns = [str(c).strip() for c in df.columns]
-    df = df.rename(columns={c: COL_ALIAS.get(c, c) for c in df.columns})
+def _validate_values(kind: str, raw_values: dict) -> tuple[dict, list]:
+    values, problems = {}, []
+    required = _required_cols(kind)
+    model = KIND_MODELS[kind]
+    for field in KIND_SCHEMA[kind].model_fields:
+        raw = raw_values.get(field)
+        value = raw.strip() if isinstance(raw, str) else raw
+        if value is None or value == "":
+            if field in required:
+                problems.append({"field": field, "message": "필수값이 비어 있습니다."})
+            continue
+        column = model.__table__.columns[field]
+        if field == "month" and (not isinstance(value, str) or not MONTH_PATTERN.fullmatch(value)):
+            problems.append({"field": field, "message": "YYYY-MM 형식의 유효한 연월을 입력하세요."})
+            continue
+        if isinstance(column.type, String):
+            if not isinstance(value, str):
+                problems.append({"field": field, "message": "문자열을 입력하세요."})
+                continue
+            if len(value) > column.type.length:
+                problems.append({"field": field, "message": f"{column.type.length}자 이내로 입력하세요."})
+                continue
+        else:
+            text = str(value)
+            if not NUMBER_PATTERN.fullmatch(text) or not math.isfinite(value := float(text.replace(",", ""))):
+                problems.append({"field": field, "message": "유한한 숫자를 입력하세요."})
+                continue
+        values[field] = value
+    return values, problems
 
-    if df.isna().any().any():
-        na_cols = [c for c in df.columns if df[c].isna().any()]
-        warnings.append(f"결측치 발견 컬럼: {', '.join(na_cols)}")
-    dup_count = int(df.duplicated().sum())
-    if dup_count:
-        warnings.append(f"중복 행 {dup_count}건 발견 (업로드 시 중복 제거됨)")
-        df = df.drop_duplicates()
 
-    missing = _required_cols(data_kind) - set(df.columns)
+def _manual_values(kind: str, body: dict) -> dict:
+    values, problems = _validate_values(kind, body)
+    if problems:
+        message = " / ".join(f"{TEMPLATE_HEADERS[issue['field']]} {issue['message']}" for issue in problems)
+        raise HTTPException(400, message)
+    if kind == "financial_monthly":
+        # 직접 입력에서 명시한 null은 기존 KPI의 '미입력' 값이다.
+        for field in KIND_SCHEMA[kind].model_fields:
+            if KIND_MODELS[kind].__table__.columns[field].nullable and field in body and body[field] is None:
+                values[field] = None
+    return values
+
+
+def _record_key(kind: str, values: dict) -> tuple:
+    name = KIND_UNIQ.get(kind)
+    return (values["month"], values[name]) if name else (values["month"],)
+
+
+def _stored_key(kind: str, row) -> tuple:
+    name = KIND_UNIQ.get(kind)
+    return (row.month, getattr(row, name)) if name else (row.month,)
+
+
+def _manual_target(db: Session, company_id: int, kind: str, values: dict):
+    model = KIND_MODELS[kind]
+    key = _record_key(kind, values)
+    rows = db.query(model).filter_by(company_id=company_id, month=values["month"]).with_for_update()
+    matches = [row for row in rows if _stored_key(kind, row) == key]
+    if len(matches) > 1:
+        raise HTTPException(409, "기존 데이터에 같은 식별값이 여러 건 있습니다.")
+    return matches[0] if matches else None
+
+
+def _prepare_df(df: pd.DataFrame, data_kind: str) -> tuple[list, list, list, int]:
+    """파일의 행을 검증하고 등록에 사용할 필드만 반환한다."""
+    field_names = list(KIND_SCHEMA[data_kind].model_fields)
+    required = _required_cols(data_kind)
+    df = df.rename(columns=lambda col: COL_ALIAS.get(str(col).strip(), str(col).strip()))
+    for field in field_names:
+        if list(df.columns).count(field) > 1 or any(
+            COL_ALIAS.get(base, base) == field
+            for col in df.columns
+            if (base := re.sub(r"\.[0-9]+$", "", str(col))) != col
+        ):
+            raise HTTPException(400, f"같은 의미의 컬럼이 중복되었습니다: {field}")
+    missing = required - set(df.columns)
     if missing:
-        raise HTTPException(400, f"필수 컬럼이 없습니다: {', '.join(missing)}. 템플릿을 다운로드해 형식을 맞춰주세요.")
-
-    num_cols = [c for c in df.columns if c not in ("month", "product_name", "customer_name",
-                                                    "material_name", "country", "currency")]
-    for c in num_cols:
-        df[c] = pd.to_numeric(df[c], errors="coerce")
-        if c not in NULLABLE_COLS:
-            df[c] = df[c].fillna(0)
-
-    total_rows = len(df)
-    df = df[df["month"].astype(str).str.match(r"^\d{4}-\d{2}$")]
-    dropped = total_rows - len(df)
-    if dropped:
-        warnings.append(f"'YYYY-MM' 형식이 아닌 행 {dropped}건 제외")
+        raise HTTPException(400, f"필수 컬럼이 없습니다: {', '.join(sorted(missing))}. 양식을 확인하세요.")
     if df.empty:
-        raise HTTPException(400, "유효한 'YYYY-MM' 형식의 month 데이터가 없습니다.")
-    return df, warnings
+        raise HTTPException(400, "파일에 등록할 데이터가 없습니다.")
+
+    columns = [field for field in field_names if field in df.columns]
+    ignored = [str(col) for col in df.columns if col not in field_names]
+    warnings = [f"사용하지 않는 컬럼을 제외했습니다: {', '.join(ignored)}"] if ignored else []
+    errors, parsed = [], []
+    seen = {}
+    duplicates = 0
+    key_field = KIND_UNIQ.get(data_kind, "month")
+    wide_rows = df.attrs.get("wide_rows", set())
+
+    for row_number, *cells in df[columns].itertuples(index=True, name=None):
+        raw_values = dict(zip(columns, cells))
+        raw_month = raw_values.get("month")
+        if isinstance(raw_month, date):
+            raw_values["month"] = f"{raw_month.year:04d}-{raw_month.month:02d}"
+        # Excel에서 숫자로 저장된 명칭 셀도 이전 양식과 호환되도록 문자로 읽는다.
+        for field in ("product_name", "customer_name", "material_name", "country", "currency"):
+            raw = raw_values.get(field)
+            if type(raw) in (int, float) and math.isfinite(raw):
+                raw_values[field] = str(raw)
+        values, problems = _validate_values(data_kind, raw_values)
+        if row_number in wide_rows:
+            problems.append({"field": "열 개수", "message": "제목보다 많은 값이 있습니다. 쉼표로 구분된 금액은 따옴표로 감싸세요."})
+        if problems:
+            errors.append({"row": row_number, "fields": problems})
+            continue
+
+        key = _record_key(data_kind, values)
+        if key in seen:
+            first_number, first_values = seen[key]
+            if first_values == values:
+                duplicates += 1
+            else:
+                errors.append({"row": row_number, "fields": [{
+                    "field": key_field, "message": f"{first_number}행과 식별값이 같지만 내용이 다릅니다.",
+                }]})
+            continue
+        seen[key] = (row_number, values)
+        parsed.append((row_number, values))
+
+    if duplicates:
+        warnings.append(f"내용이 같은 중복 행 {duplicates}건을 제외했습니다.")
+    return parsed, errors, warnings, duplicates
+
+
+def _inspect_upload(db: Session, company_id: int, kind: str, df: pd.DataFrame,
+                    digest: str, *, for_update: bool = False) -> tuple[dict, list]:
+    parsed, errors, warnings, duplicates = _prepare_df(df, kind)
+    model = KIND_MODELS[kind]
+    name = KIND_UNIQ.get(kind)
+    months = sorted({values["month"] for _, values in parsed})
+    current = {}
+    ambiguous = set()
+    for start in range(0, len(months), 400):
+        query = db.query(model).filter(model.company_id == company_id,
+                                       model.month.in_(months[start:start + 400])).order_by(model.id)
+        if for_update:
+            query = query.with_for_update()
+        for row in query:
+            key = _stored_key(kind, row)
+            if key in current:
+                ambiguous.add(key)
+            current.setdefault(key, row)
+
+    changes, plan, sample = [], [], []
+    counts = {"inserted": 0, "updated": 0, "unchanged": 0}
+    fingerprint = hashlib.sha256(json.dumps([company_id, kind, digest]).encode("utf-8"))
+    for row_number, values in parsed:
+        month = values["month"]
+        key = _record_key(kind, values)
+        if key in ambiguous:
+            errors.append({"row": row_number, "fields": [{
+                "field": name or "month", "message": "기존 데이터에 같은 식별값이 여러 건 있습니다.",
+            }]})
+            continue
+        existing = current.get(key)
+        before = {field: getattr(existing, field) for field in values} if existing else None
+        changed = {
+            field: {"before": before[field], "after": value}
+            for field, value in values.items()
+            if before is not None and before[field] != value
+        }
+        action = "inserted" if existing is None else "updated" if changed else "unchanged"
+        counts[action] += 1
+        plan.append((existing, values, action))
+        if len(sample) < 10:
+            sample.append(values)
+        fingerprint.update(json.dumps(
+            [row_number, existing.id if existing else None, before, values],
+            ensure_ascii=False, sort_keys=True).encode("utf-8"))
+        if action == "updated" and len(changes) < 50:
+            changes.append({"row": row_number, "month": month, "name": values.get(name), "fields": changed})
+
+    return {
+        "row_count": len(df),
+        "duplicate_count": duplicates,
+        "columns": list(dict.fromkeys(field for values in sample for field in values)),
+        "preview": sample,
+        "changes": changes,
+        "errors": sorted(errors, key=lambda error: error["row"]),
+        "error_count": len(errors),
+        "warnings": warnings,
+        "months": months,
+        "can_confirm": not errors,
+        "preview_token": fingerprint.hexdigest() if not errors else None,
+        **counts,
+    }, plan
+
+
+def _upload_kind(query_kind: str | None, form_kind: str | None) -> str:
+    if query_kind is not None and form_kind is not None and query_kind != form_kind:
+        raise HTTPException(400, "쿼리와 파일 양식의 데이터 종류가 서로 다릅니다.")
+    kind = form_kind if form_kind is not None else query_kind
+    if kind is None:
+        return "financial_monthly"
+    if kind not in KIND_MODELS:
+        raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {kind}")
+    return kind
 
 
 @router.post("/upload/preview")
-async def upload_preview(file: UploadFile = File(...), data_kind: str = "financial_monthly",
-                         user: User = Depends(require_write), db: Session = Depends(get_db)):
-    """업로드 미리보기 — 파싱·검증 결과만 반환하고 저장하지 않는다."""
-    if data_kind not in KIND_MODELS:
-        raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {data_kind}")
-    df = _read_upload(file)
-    df, warnings = _prepare_df(df, data_kind)
-    return {
-        "filename": file.filename, "data_kind": data_kind,
-        "data_kind_label": KIND_LABEL.get(data_kind, data_kind),
-        "row_count": len(df), "columns": list(df.columns),
-        "preview": df.head(10).fillna("").astype(str).to_dict(orient="records"),
-        "warnings": warnings,
-        "note": "미리보기입니다. '업로드 확정'을 눌러야 저장됩니다.",
-    }
+def upload_preview(file: UploadFile = File(...), data_kind: str | None = None,
+                   form_kind: str | None = Form(None, alias="data_kind"),
+                   user: User = Depends(require_write), db: Session = Depends(get_db)):
+    """등록할 행과 기존 값의 변경 내용을 저장 전에 표시한다."""
+    kind = _upload_kind(data_kind, form_kind)
+    df, digest = _read_upload(file)
+    preview, _ = _inspect_upload(db, user.company_id, kind, df, digest)
+    return {"filename": file.filename, "data_kind": kind, "data_kind_label": KIND_LABEL[kind], **preview}
 
 
 @router.post("/upload")
-async def upload(file: UploadFile = File(...), data_kind: str = "financial_monthly",
-                 user: User = Depends(require_write), db: Session = Depends(get_db)):
-    if data_kind not in KIND_MODELS:
-        raise HTTPException(400, f"지원하지 않는 데이터 종류입니다: {data_kind}")
-
-    rec = UploadRecord(company_id=user.company_id, filename=file.filename or "upload",
-                       file_type=(file.filename or "").rsplit(".", 1)[-1],
-                       data_kind=data_kind, status="검증 중", uploaded_by=user.name)
-    db.add(rec)
-    db.flush()
-
+def upload(file: UploadFile = File(...), data_kind: str | None = None,
+           form_kind: str | None = Form(None, alias="data_kind"),
+           preview_token: str | None = Form(None),
+           user: User = Depends(require_write), db: Session = Depends(get_db)):
+    kind = _upload_kind(data_kind, form_kind)
+    rec = UploadRecord(company_id=user.company_id, filename=(file.filename or "upload")[:300],
+                       file_type=(file.filename or "").rsplit(".", 1)[-1][:20],
+                       data_kind=kind, status="검증 중", uploaded_by=user.name)
     try:
-        df = _read_upload(file)
-        df, warnings = _prepare_df(df, data_kind)
-    except HTTPException as e:
-        rec.status, rec.error = "오류", str(e.detail)
+        df, digest = _read_upload(file)
+        _lock_registrations(db, user.company_id)
+        summary, plan = _inspect_upload(db, user.company_id, kind, df, digest, for_update=True)
+        rec.row_count = summary["row_count"]
+        if summary["error_count"]:
+            rec.error_count = summary["error_count"]
+            first = summary["errors"][0]
+            reason = first["fields"][0]
+            label = TEMPLATE_HEADERS.get(reason["field"], reason["field"])
+            raise HTTPException(400, f"오류 {rec.error_count}행 중 첫 오류는 {first['row']}행 {label}입니다. {reason['message']}")
+        if preview_token is not None and preview_token != summary["preview_token"]:
+            raise HTTPException(409, "미리보기에서 검증한 파일이나 등록 대상이 달라졌습니다. 다시 미리보기로 확인하세요.")
+    except HTTPException as exc:
+        rec.status, rec.error = "오류", str(exc.detail)
+        db.add(rec)
+        db.flush()
         audit(db, user, "DATA_UPLOAD_FAIL", "upload", rec.id, rec.error)
         db.commit()
         raise
 
-    model = KIND_MODELS[data_kind]
-    num_cols = [c for c in df.columns if c not in ("month", "product_name", "customer_name",
-                                                    "material_name", "country", "currency")]
-
-    # upsert 저장
-    inserted = 0
-    updated = 0
-    for _, row in df.iterrows():
-        month = str(row["month"])
-        filters = {"company_id": user.company_id, "month": month}
-        for k in ("product_name", "customer_name", "material_name"):
-            if k in model.__table__.columns and k in df.columns and df[k].notna().all():
-                filters[k] = str(row.get(k, ""))
-        existing = db.query(model).filter_by(**filters).first()
-        def _val(c):
-            if c in num_cols:
-                if c in NULLABLE_COLS and pd.isna(row[c]):
-                    return None
-                return float(row[c]) if pd.notna(row[c]) else 0.0
-            return str(row.get(c, ""))
-        values = {c: _val(c)
-                  for c in df.columns if c in model.__table__.columns and c != "id"}
-        values = {k: v for k, v in values.items() if k != "month"}
-        if existing:
-            for k, v in values.items():
-                setattr(existing, k, v)
-            updated += 1
+    model = KIND_MODELS[kind]
+    registered_at = utcnow()
+    for existing, values, action in plan:
+        if action == "unchanged":
+            continue
+        if existing is None:
+            existing = model(company_id=user.company_id, **values)
+            db.add(existing)
         else:
-            db.add(model(company_id=user.company_id, month=month, **values))
-            inserted += 1
+            for field, value in values.items():
+                setattr(existing, field, value)
+        existing.registered_at, existing.registration_method = registered_at, "upload"
 
-    rec.row_count = len(df)
-    rec.warnings = " | ".join(warnings)
+    rec.inserted_count, rec.updated_count = summary["inserted"], summary["updated"]
+    rec.unchanged_count, rec.error_count = summary["unchanged"], 0
+    rec.warnings = " | ".join(summary["warnings"])
     rec.status = "완료"
+    db.add(rec)
+    db.flush()
     audit(db, user, "DATA_UPLOAD", "upload", rec.id,
-          f"{file.filename} ({data_kind}) {len(df)}행 — 신규 {inserted}, 갱신 {updated}")
+          f"{rec.filename} ({kind}) {rec.row_count}행 — 신규 {rec.inserted_count}, 갱신 {rec.updated_count}")
+
     db.commit()
 
-    pipe = None
-    if data_kind == "financial_monthly":
+    pipeline = None
+    if kind == "financial_monthly":
         from ..services.analysis_engine import run_pipeline
-        pipe = run_pipeline(db, user.company_id, trigger="upload")
+        pipeline = run_pipeline(db, user.company_id, trigger="upload")
         db.commit()
-
-    return {"upload_id": rec.id, "status": "완료", "row_count": len(df),
-            "inserted": inserted, "updated": updated, "warnings": warnings,
-            "pipeline": pipe}
+    return {"upload_id": rec.id, "status": rec.status, "row_count": rec.row_count,
+            "inserted": rec.inserted_count, "updated": rec.updated_count, "unchanged": rec.unchanged_count,
+            "warnings": summary["warnings"], "months": summary["months"], "pipeline": pipeline}
