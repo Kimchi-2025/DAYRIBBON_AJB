@@ -44,58 +44,134 @@ async def lifespan(app: FastAPI):
     stop.set()
 
 
-def _scheduler_loop(stop: threading.Event):
-    """경량 자동 분석 스케줄러 (데모용).
+_SCHED_LOCK_NAME = "dayribbon_scheduler"
 
-    - 매 AUTO_ANALYSIS_INTERVAL_SEC초마다 위험 감지 실행
-    - 1분마다 수집기별 스케줄(CollectorState.next_run_at)이 도래한 수집기만 실행
-    - 24시간마다 성장/방향성/위험 분석 결과 재생성
-    - 신규 알림이 있을 때만 DB에 기록 (중복 알림은 엔진에서 차단)
+
+def _acquire_scheduler_lock():
+    """인스턴스 중복 스케줄러 방지 — MySQL/TiDB GET_LOCK 획득.
+
+    배포 시 구버전·신버전 컨테이너가 잠시 공존하면 스케줄러가 두 개 돌아
+    수집·발송이 중복 실행되고 DB 락이 경합한다. GET_LOCK은 연결 단위
+    advisory lock이라 컨테이너가 죽으면 자동 해제되어 신버전이 이어받는다.
+    반환: 락 보유 연결(해제에 필요) / sqlite면 "local" / 미획득이면 None.
+    """
+    if engine.dialect.name not in ("mysql", "mariadb"):
+        return "local"
+    try:
+        conn = engine.raw_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT GET_LOCK(%s, 0)", (_SCHED_LOCK_NAME,))
+        got = cur.fetchone()[0]
+        cur.close()
+        if got == 1:
+            return conn
+        conn.close()
+    except Exception as e:
+        print(f"[scheduler] GET_LOCK 실패({e}) — 락 없이 진행")
+        return "local"   # 락 기능 오류 시에는 중복 감수하고 동작 유지
+    return None
+
+
+def _release_scheduler_lock(lock):
+    if lock in (None, "local"):
+        return
+    try:
+        cur = lock.cursor()
+        cur.execute("SELECT RELEASE_LOCK(%s)", (_SCHED_LOCK_NAME,))
+        cur.close()
+        lock.close()
+    except Exception:
+        pass
+
+
+def _scheduler_loop(stop: threading.Event):
+    """자동 수집·분석·발송 스케줄러.
+
+    - 매 AUTO_ANALYSIS_INTERVAL_SEC초마다 1틱 실행
+    - 작업 단위별 commit — 장시간 미커밋 트랜잭션·좀비 락 방지
+    - 단위별 try/rollback — 한 단위 실패가 전체 틱을 중단시키지 않음
+    - stop 요청 시 현재 단위까지만 완료하고 즉시 중단
     """
     last_collect = 0.0
-    while not stop.is_set():
-        try:
-            db = SessionLocal()
+    lock_conn = _acquire_scheduler_lock()
+    try:
+        while not stop.is_set():
+            if lock_conn is None:
+                lock_conn = _acquire_scheduler_lock()
+                if lock_conn is None:   # 다른 인스턴스가 스케줄러 보유 중
+                    stop.wait(min(AUTO_ANALYSIS_INTERVAL_SEC, 60))
+                    continue
+            try:
+                db = SessionLocal()
+            except Exception as e:
+                print(f"[scheduler] 세션 생성 오류: {e}")
+                stop.wait(10)
+                continue
             try:
                 # 외부 데이터 수집 — 수집기별 스케줄(CollectorState)이 도래한 것만 실행
                 if time.time() - last_collect >= 60:
-                    from .services.collection_service import run_due_collectors
-                    done = run_due_collectors(db)
-                    for r in done:
-                        print(f"[collector] {r['name']}: 시계열 {r['series']}건 / 뉴스 점수 {r['news']}건")
-
-                    # 알림 실발송 큐 처리 — pending 건을 SMTP/카카오로 발송
-                    from .services.delivery_service import process_pending_deliveries
-                    dc = process_pending_deliveries(db)
-                    if dc["sent"] or dc["failed"]:
-                        print(f"[delivery] 발송 {dc['sent']}건 / 실패 {dc['failed']}건")
+                    try:
+                        from .services.collection_service import run_due_collectors
+                        done = run_due_collectors(db)
+                        db.commit()
+                        for r in done:
+                            print(f"[collector] {r['name']}: 시계열 {r['series']}건 / 뉴스 점수 {r['news']}건")
+                    except Exception as e:
+                        db.rollback()
+                        print(f"[collector] 수집 오류: {e}")
+                    try:
+                        # 알림 실발송 큐 처리 — pending 건을 이메일/카카오로 발송
+                        from .services.delivery_service import process_pending_deliveries
+                        dc = process_pending_deliveries(db)
+                        db.commit()
+                        if dc["sent"] or dc["failed"]:
+                            print(f"[delivery] 발송 {dc['sent']}건 / 실패 {dc['failed']}건")
+                    except Exception as e:
+                        db.rollback()
+                        print(f"[delivery] 발송 처리 오류: {e}")
                     last_collect = time.time()
 
                 cids = [c.id for c in db.query(Company.id).all()]
                 for cid in cids:
-                    from .services.analysis_engine import detect_risks, weekly_summary
-                    from .services.llm_provider import run_analysis
-                    detect_risks(db, cid, trigger="schedule")
-                    last = (
-                        db.query(AnalysisResult.created_at)
-                        .filter(AnalysisResult.company_id == cid)
-                        .order_by(AnalysisResult.created_at.desc()).first()
-                    )
-                    stale = last is None or (datetime.utcnow() - last[0]) > timedelta(hours=24)
-                    if stale:
-                        run_analysis(db, cid, trigger="schedule")
-                    # 주간 요약 (7일 중복 차단은 함수 내부에서 처리)
-                    weekly_summary(db, cid)
+                    if stop.is_set():
+                        break   # 종료 요청 — 남은 기업은 다음 틱에서 처리
+                    try:
+                        from .services.analysis_engine import detect_risks, weekly_summary
+                        from .services.llm_provider import run_analysis
+                        detect_risks(db, cid, trigger="schedule")
+                        last = (
+                            db.query(AnalysisResult.created_at)
+                            .filter(AnalysisResult.company_id == cid)
+                            .order_by(AnalysisResult.created_at.desc()).first()
+                        )
+                        if last is None or (datetime.utcnow() - last[0]) > timedelta(hours=24):
+                            run_analysis(db, cid, trigger="schedule")
+                        # 주간 요약 (7일 중복 차단은 함수 내부에서 처리)
+                        weekly_summary(db, cid)
+                        db.commit()   # 기업 단위 커밋 — 락 점유 기간 최소화
+                    except Exception as e:
+                        db.rollback()
+                        print(f"[analysis] 기업{cid} 오류: {e}")
+
                 # 월간 보고서 자동 발행·발송 (중복 차단은 함수 내부에서 처리)
-                from .services.report_service import dispatch_monthly_reports
-                for rep in dispatch_monthly_reports(db):
-                    print(f"[report] 기업{rep.company_id} {rep.period} 월간 보고서 자동 발행")
-                db.commit()
+                if not stop.is_set():
+                    try:
+                        from .services.report_service import dispatch_monthly_reports
+                        reps = dispatch_monthly_reports(db)
+                        db.commit()
+                        for rep in reps:
+                            print(f"[report] 기업{rep.company_id} {rep.period} 월간 보고서 자동 발행")
+                    except Exception as e:
+                        db.rollback()
+                        print(f"[report] 자동 보고서 오류: {e}")
+            except Exception as e:
+                db.rollback()
+                print(f"[scheduler] 오류: {e}")
             finally:
                 db.close()
-        except Exception as e:
-            print(f"[scheduler] 오류: {e}")
-        stop.wait(AUTO_ANALYSIS_INTERVAL_SEC)
+            stop.wait(AUTO_ANALYSIS_INTERVAL_SEC)
+    finally:
+        _release_scheduler_lock(lock_conn)
 
 
 app = FastAPI(

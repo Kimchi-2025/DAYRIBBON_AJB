@@ -301,12 +301,57 @@
 ### 외부 설정 대기
 - LLM_API_KEY/LLM_BASE_URL/LLM_MODEL — 실제 LLM 호출 (구현·Mock 검증 완료)
 - EXIM_API_KEY·ECOS_API_KEY·FRED_API_KEY·EIA_API_KEY·DART_API_KEY+DART_CORP_CODES — 실수집
-- SMTP_HOST/USER/PASSWORD·KAKAO_API_URL/API_KEY — 알림 실발송 계정 (큐 적재·재시도 구현 완료, 미설정 시 pending 대기)
-- 관세청·KOSIS — 공급처 미구현 (키 발급 후 구현 예정 — `DATA_SOURCES.md`)
+- KAKAO_API_URL/API_KEY/SENDER_KEY — 카카오 알림톡 실발송 (사업자등록·건당 과금 필요 — 후속 개발 대상)
+- Resend 도메인 인증 — 임의 수신자 발송용 (`RESEND_FROM`, `docs/API_SETUP_GUIDE.md` §D)
+- 관세청·KOSIS — 수집기 미구현 (키 발급 후 구현 예정 — `API_SETUP_GUIDE.md` §B·C)
 - GDELT 저장 경로 실수집 재확인 — 공급처 레이트리밋 해소 후
 
 ### 다음 단계
-- 단계 D(발송·운영) — 발송 큐·어댑터·운영 상태 API/UI·CI·초대/재설정 메일 큐 연동·테스트 발송 완료. 남은 것: SMTP/카카오 실계정(Render env 설정 시 pending 큐 자동 소화)
+- 단계 E(UI/UX 고도화) — 디자인 토큰 기반 화면 전면 개편 (기능 완료 후 별도 지시로 시작)
+
+---
+
+## 정식 전환 단계 D 마무리 (2026-11-30 완료)
+
+### 이메일 실발송 (Resend)
+- Render 무료 플랜의 아웃바운드 SMTP 포트 차단(`Network is unreachable`) 확인 → SMTP 대신 HTTPS API 방식의 **Resend 어댑터** 도입 (`_send_email_resend`, `send_email`이 Resend 우선)
+- html+text 본문 전송, base64 첨부, 수신자 폴백(`email_address` 미설정 시 OWNER/ADMIN 계정 메일)
+- 운영 실발송 검증: 테스트 발송 `sent` + 실제 메일 수신 확인. 테스트 발신자 `onboarding@resend.dev`는 가입 이메일로만 발송 가능 — 임의 수신자는 도메인 인증 필요 (`API_SETUP_GUIDE.md` §D)
+- 알림 연동: 위험 알림·주간 요약→이메일 큐, `dispatch_monthly_reports`로 월간 보고서 자동 생성 + 요약 본문 + PDF 첨부 발송, 초대·비밀번호 재설정도 큐 발송
+- `NotificationDelivery.attachment_path` 컬럼 추가 (migration `d8f3a1c5e210`, TiDB 적용)
+- 테스트 발송을 실제 월간 보고서 형식(요약 본문+PDF 첨부)으로 변경 — 형식 검증 가능
+- SMTP_*는 폴백으로 유지 (Render 무료 플랜에서는 차단됨)
+
+### 한글 PDF
+- `backend/Dockerfile`에 `fonts-nanum` 설치 → 운영 Linux 컨테이너에서 `/usr/share/fonts/truetype/nanum/NanumGothic.ttf` 확보
+- 운영 검증: 보고서 PDF 실생성·첨부 발송 확인 (`report_0_2026-11.pdf`)
+- 나눔고딕 라이선스: SIL OFL 1.1 — 상업적 이용·번들·재배포 가능 (폰트 자체 단독 판매만 금지)
+
+### 좀비 트랜잭션 근본 대응 (`main.py` 스케줄러 재구성)
+- 원인: 스케줄러가 틱 전체를 하나의 미커밋 트랜잭션으로 유지 + 배포 시 구/신 컨테이너 동시 스케줄러
+- 작업 단위(수집·발송·기업 분석·월간 보고서)별 개별 commit/rollback — 장시간 미커밋 트랜잭션 제거
+- 단위별 예외 격리 — 한 단위 실패가 전체 틱을 중단시키지 않음
+- `stop` 요청 시 현재 단위까지만 완료하고 즉시 중단 — 종료 지연 없음
+- `GET_LOCK`(MySQL advisory lock)으로 인스턴스 중복 스케줄러 차단 — 컨테이너 사망 시 자동 해제
+- `database.py`는 이미 `pool_pre_ping`·`pool_recycle(300)`·`get_db` finally-close 적용됨
+
+### 안정성 테스트 (tests/test_stability.py — 11건)
+- 세션: `get_db` 종료 시 close 호출, SQL 오류 후 rollback 복구, FK 위반 rollback
+- 중복 방지: sent 발송 재처리 안 함, Resend 첨부 base64 페이로드, 스케줄러 락 로컬 모드
+- 기업 격리: 타 기업 보고서 조회·PDF 다운로드 404, 발송 이력 스코핑
+- PDF: 한글 폰트 존재 시 생성·다운로드 `%PDF` 검증 (폰트 없는 환경은 skip)
+- 운영 보안: `APP_ENV=production` 시 SEED_DEMO·DEMO_EVENTS_ENABLED 강제 OFF (서브프로세스 검증)
+
+### 기업 격리 검증 완료
+- 보고서 조회·PDF·발송 이력 모두 `company_id` 스코핑 — 404 처리로 존재 여부도 미노출
+- demo_events 라우터는 `DEMO_EVENTS_ENABLED` + 비운영 환경에서만 등록
+
+### 외부 연동 실상태 (운영 `/api/ops/status` 실검증)
+- ✅ 실연동: TiDB, GDELT(실행 확인), Resend 이메일, 월간 보고서 자동 발행, 운영 화면, CI
+- ⏳ 키 대기: EXIM/ECOS/FRED/EIA/DART (코드 완성, 키 등록 시 자동 수집), LLM(규칙 기반 폴백 중)
+- ⛔ 설계상 차단: news_rss(Google RSS 상업적 이용 불명확), kakao(사업자등록 필요)
+
+테스트 **120/120 통과** · 프론트 빌드 성공
 
 ---
 
