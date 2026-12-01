@@ -64,3 +64,15 @@ cd frontend && npx vite build
   - `main` — 최종 배포용. 승인 없이 push하지 않음
 - 코드 push는 `main:develop` + `main:final-pj`로만 수행한다.
 - Render 배포는 Blueprint가 브랜치를 감시 — main 변경 시 자동 재배포됨을 유의.
+
+## Git 협업 규칙 (팀 공동 작업 — 모든 개발 도구 공통 적용)
+
+1. 모든 개발 작업 시작 전 `git fetch origin`을 실행하고 팀원 신규 커밋을 확인한다.
+2. Commit·Push 전에 원격 브랜치 최신 상태를 다시 확인한다.
+3. 팀원 커밋이 존재하면 안전한 병합(`git merge`)을 수행한다 — 양쪽 기능을 모두 보존한다.
+4. 충돌 발생 시 양쪽 변경을 모두 살리는 방향으로 해결하고, 안전하게 해결할 수 없는 충돌은 작업을 중단하고 보고한다.
+5. Push는 전체 테스트와 프론트엔드 빌드가 통과한 후에만 수행한다.
+6. Force Push(`--force`·`--force-with-lease` 포함)를 금지한다.
+7. 팀원 커밋을 삭제·되돌리지 않는다.
+8. Git 이력을 임의로 재작성하지 않는다(rebase·amend·reset으로 공유 이력 변경 금지).
+9. `main` 반영 및 운영 배포는 별도 승인 없이 수행하지 않는다.
