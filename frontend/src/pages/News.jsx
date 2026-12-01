@@ -1,133 +1,112 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { api, fmtDate } from '../api'
-import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle, SentimentBadge, SeverityBadge } from '../components/ui'
+import { Badge, Card, EmptyState, ErrorBox, Loading } from '../components/ui'
+
+const tabs = [['events', '통합 사건'], ['articles', '전체 뉴스'], ['filings', '기업 공시'], ['policy', '경제·산업 정책']]
+const pick = (obj, ...keys) => keys.map(k => obj?.[k]).find(v => v !== undefined && v !== null && v !== '')
+const arr = value => Array.isArray(value) ? value : []
+const records = data => arr(data?.events || data?.items || data?.results || data?.disclosures || data?.documents || data?.filings || data?.articles || data?.releases || data?.data)
+const titleOf = x => pick(x, 'title', 'event_title', 'report_name', 'name', 'headline') || [x?.company_name, x?.filing_type].filter(Boolean).join(' · ') || '제목 없음'
+const dateOf = x => pick(x, 'published_at', 'event_date', 'announcement_date', 'announced_at', 'date', 'filing_date', 'created_at')
+const sourceUrl = x => pick(x, 'url', 'source_url', 'document_url', 'link', 'original_url')
+const labelOf = x => pick(x, 'event_type', 'type', 'category', 'source')
+const vals = v => Array.isArray(v) ? v.join(', ') : (typeof v === 'object' && v ? JSON.stringify(v) : v)
 
 export default function News() {
+  const [tab, setTab] = useState('events')
+  const [filters, setFilters] = useState({ search: '', start: '', end: '', company: '', industry: '', event_type: '', source: '' })
+  const [page, setPage] = useState(0)
   const [data, setData] = useState(null)
   const [selected, setSelected] = useState(null)
-  const [filters, setFilters] = useState({ category: '', sentiment: '', importance: '', min_relevance: 0, days: '' })
-  const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const limit = 20
 
-  const load = () => {
-    setLoading(true)
-    const qs = new URLSearchParams()
-    Object.entries(filters).forEach(([k, v]) => { if (v !== '' && v !== 0) qs.set(k, v) })
-    api(`/api/news?${qs}`)
-      .then(setData).catch(e => setError(e.message)).finally(() => setLoading(false))
+  useEffect(() => {
+    let alive = true
+    setLoading(true); setError(''); setData(null); setSelected(null)
+    const path = tab === 'events' ? '/api/news-sns/registry/events'
+      : tab === 'articles' ? '/api/news-sns/articles'
+        : tab === 'policy' ? '/api/news-sns/policy/releases'
+          : filters.source === 'sec' ? '/api/news-sns/sec/filings' : '/api/news-sns/opendart/disclosures'
+    const params = new URLSearchParams({ limit: String(limit), offset: String(page * limit) })
+    if (tab === 'events') ['start', 'end', 'company', 'industry', 'event_type', 'source'].forEach(k => filters[k] && params.set(k, filters[k]))
+    else if (filters.search.trim()) params.set('q', filters.search.trim())
+    api(`${path}?${params}`).then(result => { if (alive) setData(result) }).catch(e => { if (alive) setError(e.message) }).finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [tab, page, filters.start, filters.end, filters.company, filters.industry, filters.event_type, filters.source])
+
+  const rows = useMemo(() => records(data).filter(x => {
+    const q = filters.search.trim().toLowerCase()
+    return !q || [titleOf(x), pick(x, 'company', 'company_name', 'summary'), labelOf(x)].some(v => String(v || '').toLowerCase().includes(q))
+  }), [data, filters.search])
+  const total = Number(data?.total ?? data?.count ?? rows.length)
+
+  const openEvent = async event => {
+    const id = pick(event, 'event_id', 'id')
+    if (id === undefined) { setSelected(event); return }
+    setSelected({ ...event, detailLoading: true })
+    try {
+      const detail = await api(`/api/news-sns/registry/events/${encodeURIComponent(id)}`)
+      setSelected({ ...(detail.event || event), core_analysis: detail.core_analysis || detail.event?.core_analysis || event.core_analysis, documents: detail.documents || [] })
+    }
+    catch (e) { setSelected({ ...event, detailError: e.message }) }
   }
-  useEffect(load, [filters])
 
-  const openDetail = async (id) => {
-    try { setSelected(await api(`/api/news/${id}`)) } catch (e) { setError(e.message) }
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">뉴스 · 산업 동향</h1>
-          <p className="text-xs text-slate-500">기업 관련성 점수가 높은 뉴스만 선별 제공 · 실수집 기사는 출처와 원문 링크가 표시됩니다</p>
-        </div>
-        {data && <Badge tone="purple">총 {data.total}건</Badge>}
-      </div>
-
-      {/* 필터 */}
-      <Card className="p-3 flex flex-wrap gap-2 items-center">
-        <select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}
-          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
-          <option value="">전체 카테고리</option>
-          {(data?.categories || []).map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <select value={filters.sentiment} onChange={e => setFilters({ ...filters, sentiment: e.target.value })}
-          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
-          <option value="">전체 영향</option>
-          <option value="positive">긍정적</option>
-          <option value="negative">부정적</option>
-          <option value="neutral">중립</option>
-        </select>
-        <select value={filters.importance} onChange={e => setFilters({ ...filters, importance: e.target.value })}
-          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
-          <option value="">전체 중요도</option>
-          <option value="높음">중요도 높음</option>
-          <option value="보통">보통</option>
-          <option value="낮음">낮음</option>
-        </select>
-        <select value={filters.days} onChange={e => setFilters({ ...filters, days: e.target.value })}
-          className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
-          <option value="">전체 기간</option>
-          <option value="7">최근 7일</option>
-          <option value="30">최근 30일</option>
-          <option value="90">최근 90일</option>
-        </select>
-        <label className="text-xs text-slate-500 flex items-center gap-1">
-          관련성 ≥
-          <input type="range" min="0" max="100" step="10" value={filters.min_relevance}
-            onChange={e => setFilters({ ...filters, min_relevance: +e.target.value })}
-            className="w-24" />
-          <span className="w-8">{filters.min_relevance}</span>
-        </label>
-      </Card>
-
-      <ErrorBox error={error} />
-      {loading ? <Loading /> : (
-        <div className="grid lg:grid-cols-2 gap-3">
-          {(data?.items || []).map(n => (
-            <Card key={n.id} className="p-4 cursor-pointer hover:border-brand-300 transition-colors" onClick={() => openDetail(n.id)}>
-              <div className="flex items-center gap-2 mb-2 flex-wrap">
-                <Badge tone="blue">{n.category}</Badge>
-                <SeverityBadge severity={n.importance} />
-                <SentimentBadge s={n.sentiment} />
-                <span className="text-[11px] text-slate-400 ml-auto">관련성 {n.relevance_score}점</span>
-              </div>
-              <div className="font-semibold text-slate-900 text-sm leading-snug mb-1.5">{n.title}</div>
-              <div className="text-xs text-slate-500 line-clamp-2 mb-2">{n.summary}</div>
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>{n.source}</span>
-                <span>{n.published_at.slice(0, 10)}</span>
-              </div>
-            </Card>
-          ))}
-          {data?.items?.length === 0 && <div className="lg:col-span-2"><EmptyState title="조건에 맞는 뉴스가 없습니다" /></div>}
-        </div>
-      )}
-
-      {/* 상세 모달 */}
-      {selected && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setSelected(null)}>
-          <Card className="max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6" >
-            <div onClick={e => e.stopPropagation()}>
-              <div className="flex items-center gap-2 mb-3 flex-wrap">
-                <Badge tone="blue">{selected.category}</Badge>
-                <SeverityBadge severity={selected.importance} />
-                <SentimentBadge s={selected.sentiment} />
-                {selected.is_demo ? <Badge tone="purple">데모 기사</Badge> : <Badge tone="green">실수집</Badge>}
-              </div>
-              <h2 className="text-lg font-bold text-slate-900 mb-3">{selected.title}</h2>
-              <div className="text-xs text-slate-400 mb-4">{selected.source} · {selected.published_at.slice(0, 16).replace('T', ' ')}</div>
-              <p className="text-sm text-slate-700 leading-relaxed mb-4">{selected.full_summary || selected.summary}</p>
-              <div className="grid md:grid-cols-2 gap-3">
-                <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-3">
-                  <div className="text-xs font-semibold text-emerald-700 mb-1">기업에 미치는 영향</div>
-                  <div className="text-xs text-slate-700">{selected.impact_on_company}</div>
-                </div>
-                <div className="bg-brand-50 border border-brand-100 rounded-lg p-3">
-                  <div className="text-xs font-semibold text-brand-700 mb-1">왜 중요한가 (관련성 근거)</div>
-                  <div className="text-xs text-slate-700">{selected.why_relevant}</div>
-                </div>
-              </div>
-              {selected.link && (
-                <a href={selected.link} target="_blank" rel="noopener noreferrer"
-                  className="inline-block mt-3 text-xs text-brand-600 hover:underline">원문 보기 ↗</a>
-              )}
-              <div className="mt-3 text-[11px] text-slate-400">
-                관련성 점수 {selected.relevance_score}점은 기업 프로필(업종·제품·거래처·관심 위험)과의 규칙 기반 매칭으로 산출된 값입니다.
-              </div>
-              <button onClick={() => setSelected(null)} className="mt-4 text-sm text-brand-600 hover:underline">닫기</button>
-            </div>
-          </Card>
-        </div>
-      )}
-    </div>
+  const field = (label, value) => value !== undefined && value !== null && value !== '' && (
+    <div className="rounded-lg bg-slate-50 p-3"><div className="text-[11px] text-slate-500 mb-1">{label}</div><div className="text-sm text-slate-800 whitespace-pre-wrap break-words">{String(vals(value))}</div></div>
   )
+  const core = selected?.core_analysis
+  const importance = core?.importance
+  const novelty = core?.novelty
+  const mentions = core?.mentions
+  const documents = arr(selected?.documents)
+
+  return <div className="space-y-4">
+    <div><h1 className="text-lg font-bold text-slate-900">뉴스 · 산업 동향</h1><p className="text-xs text-slate-500">Finance API에 등록된 실제 사건, 뉴스, 공시와 정책 자료</p></div>
+    <div className="flex gap-2 border-b border-slate-200">{tabs.map(([id, label]) => <button key={id} onClick={() => { setTab(id); setPage(0) }} className={`px-3 py-2 text-sm border-b-2 ${tab === id ? 'border-brand-600 text-brand-700 font-semibold' : 'border-transparent text-slate-500'}`}>{label}</button>)}</div>
+
+    <Card className="p-3 flex flex-wrap gap-2 items-center">
+      <input value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} placeholder="검색" className="text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+      {tab === 'events' ? <>
+        <input type="date" aria-label="시작일" value={filters.start} onChange={e => setFilters({ ...filters, start: e.target.value })} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+        <input type="date" aria-label="종료일" value={filters.end} onChange={e => setFilters({ ...filters, end: e.target.value })} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5" />
+        <input value={filters.company} onChange={e => setFilters({ ...filters, company: e.target.value })} placeholder="기업" className="text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+        <input value={filters.industry} onChange={e => setFilters({ ...filters, industry: e.target.value })} placeholder="산업" className="text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+        <input value={filters.event_type} onChange={e => setFilters({ ...filters, event_type: e.target.value })} placeholder="사건 유형" className="text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+        <input value={filters.source} onChange={e => setFilters({ ...filters, source: e.target.value })} placeholder="출처" className="text-sm border border-slate-300 rounded-lg px-3 py-1.5" />
+      </> : null}
+      {tab === 'filings' && <div className="flex gap-1 ml-auto"><button onClick={() => { setFilters({ ...filters, source: 'opendart' }); setPage(0) }} className={`text-xs px-2 py-1 rounded ${filters.source !== 'sec' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>OpenDART</button><button onClick={() => { setFilters({ ...filters, source: 'sec' }); setPage(0) }} className={`text-xs px-2 py-1 rounded ${filters.source === 'sec' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>SEC</button></div>}
+    </Card>
+
+    <ErrorBox error={error} />
+    {loading ? <Loading /> : error ? null : rows.length === 0 ? <Card><EmptyState title="조건에 맞는 자료가 없습니다" /></Card> : tab === 'events' ? <div className="grid lg:grid-cols-2 gap-3 items-start">
+      <div className="space-y-2">{rows.map((x, i) => <Card key={pick(x, 'event_id', 'id') ?? i} className={`p-4 cursor-pointer hover:border-brand-300 ${selected && pick(selected, 'event_id', 'id') === pick(x, 'event_id', 'id') ? 'border-brand-400' : ''}`} onClick={() => openEvent(x)}>
+        <div className="flex flex-wrap items-center gap-2 mb-2"><Badge tone="blue">{labelOf(x) || '사건'}</Badge><span className="text-[11px] text-slate-400 ml-auto">{fmtDate(dateOf(x))}</span></div>
+        <div className="font-semibold text-sm text-slate-900">{titleOf(x)}</div>
+        <div className="mt-2 flex flex-wrap gap-x-3 text-xs text-slate-500"><span>{vals(pick(x, 'companies', 'company_names', 'company', 'subject_name')) || '관련 기업 미기재'}</span><span>언급량 {pick(x, 'mention_count') ?? x.core_analysis?.mentions?.total_documents ?? '미기재'}</span></div>
+      </Card>)}</div>
+      <Card className="p-5 lg:sticky lg:top-4">{!selected ? <EmptyState title="사건을 선택하세요" /> : <div className="space-y-3">
+        {selected.detailLoading ? <Loading /> : <>
+          <div className="flex gap-2"><Badge tone="blue">{labelOf(selected) || '통합 사건'}</Badge>{selected.importance != null && <Badge tone="amber">중요도 {selected.importance}</Badge>}{selected.novelty != null && <Badge>신규성 {selected.novelty}</Badge>}</div>
+          <h2 className="font-bold text-slate-900">{titleOf(selected)}</h2><div className="text-xs text-slate-500">{fmtDate(dateOf(selected))}</div>
+          {selected.detailError && <ErrorBox error={selected.detailError} />}
+      {field('핵심 사실', pick(selected, 'key_facts', 'facts', 'summary'))}
+          {field('중요도', importance?.status === 'unavailable' ? '미분석' : importance?.grade)}{field('신규성', novelty?.status === 'unverified' ? '미검증' : novelty?.new_facts)}{field('언급량', mentions?.total_documents ?? pick(selected, 'mention_count'))}
+          {field('관련 기업', pick(selected, 'companies', 'company_names', 'company', 'subject_name'))}
+          <div className="text-xs font-semibold text-slate-700">핵심 분석</div>
+          {!core ? <div className="text-sm text-slate-500">분석 정보 없음</div> : <div className="space-y-2">
+            {importance?.status === 'unavailable' ? <Badge tone="slate">중요도 미분석</Badge> : field('중요도 판단 근거', importance?.reason)}
+            {novelty?.status === 'unverified' ? <Badge tone="amber">신규성 미검증</Badge> : field('신규성 판단 근거', novelty?.reason)}
+            {arr(importance?.key_facts).map((fact, i) => <div key={i} className="rounded-lg bg-slate-50 p-3 text-xs"><b>{fact.field || '핵심 사실'}</b>: {fact.source_value || fact.evidence_quote || vals(fact)}{fact.unit ? ` ${fact.unit}` : ''}</div>)}
+            {(core.status === 'unavailable' || core.status === 'unverified') && <Badge tone={core.status === 'unavailable' ? 'slate' : 'amber'}>{core.status === 'unavailable' ? '미분석' : '미검증'}</Badge>}
+          </div>}
+          {documents.length ? documents.map((doc, i) => <div key={doc.document_id || i} className="text-xs text-slate-500">원천: {doc.source || doc.kind || '자료'} · {doc.verification_status === 'unverified' ? '미검증' : doc.title || ''} {sourceUrl(doc) && <a href={sourceUrl(doc)} target="_blank" rel="noopener noreferrer" className="text-brand-600 hover:underline">원문 ↗</a>}</div>) : <div className="text-xs text-slate-500">원천: {pick(selected, 'source', 'source_name') || '미기재'}</div>}
+          {!documents.length && sourceUrl(selected) && <a href={sourceUrl(selected)} target="_blank" rel="noopener noreferrer" className="inline-block text-xs text-brand-600 hover:underline">원문 보기 ↗</a>}
+        </>}
+      </div>}</Card>
+    </div> : <div className="space-y-2">{rows.map((x, i) => <Card key={pick(x, 'id', 'article_id', 'document_id', 'filing_id', 'release_id') ?? i} className="p-4"><div className="flex items-start gap-3"><div className="flex-1"><div className="flex gap-2 items-center mb-1"><Badge tone="blue">{tab === 'filings' ? (filters.source === 'sec' ? 'SEC' : 'OpenDART') : labelOf(x) || (tab === 'policy' ? '정책' : '뉴스')}</Badge><span className="text-[11px] text-slate-400">{fmtDate(dateOf(x))}</span></div><div className="font-semibold text-sm text-slate-900">{titleOf(x)}</div><p className="text-xs text-slate-500 mt-1">{pick(x, 'summary', 'description', 'remark', 'company_name', 'source')}</p></div>{sourceUrl(x) && <a href={sourceUrl(x)} target="_blank" rel="noopener noreferrer" className="text-xs text-brand-600 whitespace-nowrap">원문 ↗</a>}</div></Card>)}</div>}
+
+    {!loading && !error && total > limit && <div className="flex justify-center items-center gap-3 text-sm"><button disabled={page === 0} onClick={() => setPage(page - 1)} className="px-3 py-1 rounded border disabled:opacity-40">이전</button><span>{page + 1} / {Math.ceil(total / limit)}</span><button disabled={(page + 1) * limit >= total} onClick={() => setPage(page + 1)} className="px-3 py-1 rounded border disabled:opacity-40">다음</button></div>}
+  </div>
 }
