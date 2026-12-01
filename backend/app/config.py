@@ -69,6 +69,7 @@ EXIM_API_KEY = os.getenv("EXIM_API_KEY", "")      # 한국수출입은행 환율
 ECOS_API_KEY = os.getenv("ECOS_API_KEY", "")      # 한국은행 ECOS
 DART_API_KEY = os.getenv("DART_API_KEY", "")      # DART 전자공시 (미구현)
 NEWS_API_KEY = os.getenv("NEWS_API_KEY", "")      # 뉴스 검색 API (RSS 수집에는 불필요)
+FINANCE_API_BASE_URL = os.getenv("FINANCE_API_BASE_URL", "http://127.0.0.1:8002").rstrip("/")
 
 # 수집 주기·타임아웃
 COLLECT_INTERVAL_SEC = int(os.getenv("COLLECT_INTERVAL_SEC", str(6 * 3600)))
