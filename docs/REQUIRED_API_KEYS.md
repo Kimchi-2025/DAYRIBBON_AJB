@@ -24,9 +24,9 @@
 
 | 변수 | 용도 | 비고 |
 |---|---|---|
-| `LLM_API_KEY` | 외부 LLM 인증 | 미설정 시 규칙 기반 엔진만 사용 |
-| `LLM_BASE_URL` | OpenAI 호환 엔드포인트 (예: `http://localhost:11434/v1` 또는 공급처 URL) | 특정 공급처 종속 없음 |
-| `LLM_MODEL` | 모델명 | 무료/저비용 모델 우선 검토 — 임의 유료 가입 금지 |
+| `LLM_API_KEY` | 외부 LLM 인증 | ✅ 발급 완료 (Google AI Studio) — 로컬 실검증됨, Render 미등록 |
+| `LLM_BASE_URL` | OpenAI 호환 엔드포인트 | Gemini: `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| `LLM_MODEL` | 모델명 | `gemini-3.5-flash` 실검증 (3.8·3.7은 수요 폭주 503, 2.5는 신규 계정 404) |
 | `LLM_TIMEOUT_SEC` | 호출 타임아웃 (기본 30) | 선택 |
 | `LLM_MAX_RETRIES` | 재시도 횟수 (기본 1) | 선택 |
 | `LLM_MONTHLY_TOKEN_BUDGET` | 기업당 월 토큰 예산 (기본 0=무제한) | 초과 시 자동 폴백 |

@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -48,6 +48,17 @@ class LlmAnalysisItem(BaseModel):
     uncertainty: str = Field(default="", max_length=2000)
     suggestions: str = Field(default="", max_length=3000)
     risk_grade: str = Field(default="")
+
+    @field_validator("title", "summary", "impact", "uncertainty",
+                     "suggestions", "risk_grade", mode="before")
+    @classmethod
+    def _join_seq(cls, v):
+        """Gemini 등이 텍스트 필드를 배열로 반환하는 경우 문자열로 결합."""
+        if isinstance(v, (list, tuple)):
+            return "\n".join(str(x) for x in v)
+        if isinstance(v, dict):
+            return json.dumps(v, ensure_ascii=False)
+        return v
 
 
 class LlmAnalysisResponse(BaseModel):
@@ -164,11 +175,21 @@ def _chat_completions(payload: dict) -> dict:
 
 def _parse_response(data: dict) -> LlmAnalysisResponse:
     content = data["choices"][0]["message"]["content"]
-    # JSON 블록만 추출 (```json ... ``` 대응)
-    m = re.search(r"\{.*\}", content, re.DOTALL)
-    if not m:
-        raise ValueError("LLM 응답에 JSON이 없습니다")
-    return LlmAnalysisResponse.model_validate(json.loads(m.group(0)))
+    # 첫 완결 JSON 값을 추출 — 코드펜스·전후 텍스트·연속 JSON(Gemini가 응답 뒤에
+    # 객체를 덧붙임)·최상위 배열 응답 대응. greedy 정규식은 객체 경계를 넘어
+    # 잡아 "Extra data" 오류를 유발하므로 raw_decode로 경계를 존중한다.
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"[\{\[]", content):
+        try:
+            obj, _ = dec.raw_decode(content, m.start())
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and "analyses" in obj:
+            return LlmAnalysisResponse.model_validate(obj)
+        if isinstance(obj, list):
+            # 최상위 배열 응답 — 분석 항목 배열로 간주
+            return LlmAnalysisResponse.model_validate({"analyses": obj})
+    raise ValueError("LLM 응답에 유효한 JSON 객체가 없습니다")
 
 
 def _call_llm(db: Session, company: Company, ctx: dict) -> tuple:

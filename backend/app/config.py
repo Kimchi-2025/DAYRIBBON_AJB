@@ -58,7 +58,8 @@ DEMO_EVENTS_ENABLED = os.getenv("DEMO_EVENTS_ENABLED", _seed_default) == "1" and
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")  # 예: http://localhost:11434/v1
 LLM_MODEL = os.getenv("LLM_MODEL", "")
-LLM_TIMEOUT_SEC = int(os.getenv("LLM_TIMEOUT_SEC", "30"))
+# 실측 Gemini 분석 호출이 30s를 초과 — 기본 90초
+LLM_TIMEOUT_SEC = int(os.getenv("LLM_TIMEOUT_SEC", "90"))
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))
 # 월간 LLM 토큰 예산 — 0이면 제한 없음. 초과 시 자동으로 규칙 엔진 폴백
 LLM_MONTHLY_TOKEN_BUDGET = int(os.getenv("LLM_MONTHLY_TOKEN_BUDGET", "0"))

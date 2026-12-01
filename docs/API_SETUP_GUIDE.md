@@ -26,24 +26,31 @@
 
 ---
 
-## A. LLM API
+## A. LLM API — Gemini 연동 완료 (로컬 실검증 2026-11-30)
 
 - **용도**: 위험 분석·경영 해석의 AI 생성. 미설정 시 규칙 기반 엔진이 동작하므로 필수 아님.
-- **공식 홈페이지·발급 경로** (택1):
-  - OpenAI — platform.openai.com → API keys → Create new secret key
-  - OpenRouter — openrouter.ai → Keys (무료 모델 존재)
-  - Ollama(로컬, 완전 무료) — ollama.com 설치 후 `http://localhost:11434/v1`
-- **필요한 계정**: 선택한 공급처 계정
-- **환경변수**: `LLM_API_KEY`, `LLM_BASE_URL`(OpenAI 호환 엔드포인트), `LLM_MODEL`
-  - 선택: `LLM_TIMEOUT_SEC`(기본 30), `LLM_MAX_RETRIES`(기본 1), `LLM_MONTHLY_TOKEN_BUDGET`(기본 0=무제한)
-- **무료 이용 여부**: Ollama·OpenRouter 무료 모델 가능. OpenAI는 유료.
-- **이용 제한**: 공급처별 rate limit·토큰 과금. `LLM_MONTHLY_TOKEN_BUDGET`으로 상한 설정 가능 — 초과 시 규칙 기반으로 자동 폴백.
-- **상업적 이용 조건**: OpenAI·OpenRouter 약관상 상업적 이용 가능(모델별 상이). 로컬 Ollama 모델은 모델 라이선스 확인 필요.
-- **추가 조건**: 외부 LLM 호출은 기업별 `allow_external_ai` 옵트인 필요 (기본 OFF — 데이터 외부 전송 동의).
-- **연동 방법**: Render `dayribbon-api` → Environment에 3개 변수 등록 후 재배포.
-- **연결 검증**: 분석 화면에서 분석 실행 → 결과의 `provider`가 `llm`이면 성공, `rule`이면 폴백 상태.
-- **예상 비용**: 무료(로컬/무료 모델) ~ 수십 달러/월(사용량 기반).
-- **사용자 작업**: 공급처 선택 → 키 발급 → Render 환경변수 3개 등록.
+- **현재 연동**: Google Gemini OpenAI 호환 엔드포인트 — 로컬에서 실제 분석 호출 검증 완료
+- **공식 홈페이지·발급 경로**: Google AI Studio — aistudio.google.com → Get API key → Create API key
+- **필요한 계정**: Google 계정
+- **환경변수**:
+  - `LLM_API_KEY` = AI Studio 키
+  - `LLM_BASE_URL` = `https://generativelanguage.googleapis.com/v1beta/openai/`
+  - `LLM_MODEL` = `gemini-3.5-flash` (실검증 모델)
+  - 선택: `LLM_TIMEOUT_SEC`(기본 90 — 분석 호출 실측 30~70s), `LLM_MAX_RETRIES`(기본 1), `LLM_MONTHLY_TOKEN_BUDGET`(기본 0=무제한)
+- **무료 이용 여부**: 무료 티어로 실호출 확인됨 (일일 한도 존재 — 계정 화면에서 확인)
+- **모델 선택 실검증 기록** (2026-11-30):
+  - `gemini-3.8-flash`·`gemini-3.7-flash` — 최신 모델, 수요 폭주로 503 빈발
+  - `gemini-2.5-flash`·`gemini-2.5-flash-lite` — 신규 계정에서 404 (구형 제한)
+  - `gemini-3.5-flash` — ✅ 안정 (응답 1.5~40s). 대안: `gemini-3.5-flash-lite`(더 빠름), `gemini-3.6-flash`
+- **응답 형태 주의**: Gemini는 `{"analyses":[...]}` 대신 최상위 배열 `[{...}]` 반환·텍스트 필드를 배열로 반환·응답 뒤 JSON 덧붙임 — `llm_provider._parse_response`가 모두 처리
+- **이용 제한**: 무료 티어 일일 한도·rate limit — 초과 시 429 → 재시도 후 규칙 엔진 폴백. `LLM_MONTHLY_TOKEN_BUDGET`으로 상한 설정 가능.
+- **상업적 이용 조건**: Google Gemini API 약관상 상업적 이용 가능 (무료 티어는 입력 데이터가 모델 개선에 사용될 수 있음 — 기밀 데이터 전송 금지, 아래 옵트인 참조)
+- **추가 조건**: 외부 LLM 호출은 기업별 `allow_external_ai` 옵트인 필요 (기본 OFF — 미승인 기업 데이터는 외부 전송되지 않음). 전송 내용은 검증된 KPI·위험 평가·프로필 라벨뿐이며 자격증명·개인정보 미포함.
+- **연동 방법**: Render `dayribbon-api` → Environment에 `LLM_API_KEY`·`LLM_BASE_URL`·`LLM_MODEL` 등록 후 재배포.
+- **연결 검증**: 분석 실행 → 결과 `engine`이 `llm:gemini-3.5-flash`이면 성공, `rule-based`면 폴백. 호출 이력은 `LlmCall`(토큰·지연·상태)에 기록.
+- **예상 비용**: 무료 티어 한도 내 0원.
+- **사용자 작업**: Render 환경변수 등록(키는 이미 발급됨 — `.env` 보관) → 기업별 `allow_external_ai` 켜기.
+- **다른 공급처 옵션**: OpenAI(platform.openai.com)·OpenRouter(openrouter.ai)·로컬 Ollama(`http://localhost:11434/v1`) — `LLM_BASE_URL`/`LLM_MODEL`만 바꾸면 동일하게 동작.
 
 ## B. 관세청 API (수출입 무역통계)
 

@@ -389,3 +389,38 @@ def test_company_ai_optin_toggle(client, owner_headers):
     # 원복 — 다른 테스트에 영향 주지 않도록
     client.put("/api/company", headers=owner_headers,
                json={"allow_external_ai": False})
+
+
+# ── Gemini 실제 응답 형태 대응 (단계 D 실연동 검증 결과 반영) ──
+
+def test_llm_gemini_bare_array_response(db, llm_env, monkeypatch):
+    """Gemini가 {"analyses":[...]} 대신 최상위 배열로 응답해도 파싱된다."""
+    body = {"choices": [{"message": {"content": json.dumps(LLM_OK["analyses"])}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+    monkeypatch.setattr(llm_provider, "_chat_completions", lambda p: body)
+    res = llm_provider.run_llm_analyses(db, llm_env.id, "manual")
+    assert res and len(res) == 3
+    assert all(a.engine == "llm:test-model" for a in res)
+
+
+def test_llm_gemini_list_valued_fields(db, llm_env, monkeypatch):
+    """suggestions 등을 문자열 대신 배열로 반환해도 결합해 저장한다."""
+    item = dict(LLM_OK["analyses"][0])
+    item["suggestions"] = ["첫째 제안", "둘째 제안"]
+    body = {"choices": [{"message": {
+                "content": json.dumps({"analyses": [item]})}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+    monkeypatch.setattr(llm_provider, "_chat_completions", lambda p: body)
+    res = llm_provider.run_llm_analyses(db, llm_env.id, "manual")
+    assert res and "첫째 제안" in res[0].suggestions \
+        and "둘째 제안" in res[0].suggestions
+
+
+def test_llm_concatenated_json_objects(db, llm_env, monkeypatch):
+    """응답 뒤에 JSON 객체가 덧붙어도 첫 완결 객체만 파싱한다."""
+    content = json.dumps(LLM_OK) + "\n" + json.dumps({"analyses": []})
+    body = {"choices": [{"message": {"content": content}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+    monkeypatch.setattr(llm_provider, "_chat_completions", lambda p: body)
+    res = llm_provider.run_llm_analyses(db, llm_env.id, "manual")
+    assert res and len(res) == 3
