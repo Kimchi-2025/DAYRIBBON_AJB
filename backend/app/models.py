@@ -118,7 +118,12 @@ class AuthToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 
-class FinancialMonthly(Base):
+class InternalDataRegistration:
+    registered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    registration_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+
+class FinancialMonthly(InternalDataRegistration, Base):
     __tablename__ = "financial_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -144,7 +149,7 @@ class FinancialMonthly(Base):
     company = relationship("Company", back_populates="financial_monthly")
 
 
-class ProductMonthly(Base):
+class ProductMonthly(InternalDataRegistration, Base):
     __tablename__ = "product_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -157,7 +162,7 @@ class ProductMonthly(Base):
     company = relationship("Company", back_populates="products_data")
 
 
-class CustomerMonthly(Base):
+class CustomerMonthly(InternalDataRegistration, Base):
     __tablename__ = "customer_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -170,7 +175,7 @@ class CustomerMonthly(Base):
     company = relationship("Company", back_populates="customers_data")
 
 
-class MaterialPurchase(Base):
+class MaterialPurchase(InternalDataRegistration, Base):
     __tablename__ = "material_purchases"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -442,6 +447,10 @@ class UploadRecord(Base):
     data_kind: Mapped[str] = mapped_column(String(50), default="financial_monthly")  # financial_monthly/product_monthly/customer_monthly/material_purchase
     status: Mapped[str] = mapped_column(String(20), default="검증 대기")  # 완료/오류/검증 대기
     row_count: Mapped[int] = mapped_column(Integer, default=0)
+    inserted_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unchanged_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     warnings: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
     uploaded_by: Mapped[str] = mapped_column(String(100), default="")

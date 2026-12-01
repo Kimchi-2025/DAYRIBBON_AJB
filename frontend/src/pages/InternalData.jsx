@@ -1,435 +1,543 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { api, fmtWon } from '../api'
+import { api, fmtNum, fmtWon, uploadFinancialFile } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle } from '../components/ui'
 
-const KINDS = [
-  { key: 'financial_monthly', label: '월별 재무', desc: 'month, revenue, operating_profit, raw_material_cost, labor_cost, other_cost, export_amount, import_amount, fx_avg_rate + (선택) net_income, assets, liabilities, inventory, borrowings, current_assets, current_liabilities' },
-  { key: 'product_monthly', label: '제품별 실적', desc: 'month, product_name, revenue, cost' },
-  { key: 'customer_monthly', label: '거래처별 실적', desc: 'month, customer_name, country, revenue' },
-  { key: 'material_purchase', label: '원자재 구매', desc: 'month, material_name, amount_krw' },
-]
+const KINDS = {
+  financial_monthly: {
+    label: '월별 재무',
+    fields: [
+      ['revenue', '매출', 'money', true], ['operating_profit', '영업이익', 'money', true],
+      ['raw_material_cost', '원자재비', 'money'], ['labor_cost', '인건비', 'money'],
+      ['other_cost', '기타비용', 'money'], ['export_amount', '원화 환산 수출액', 'money'],
+      ['import_amount', '원화 환산 수입액', 'money'], ['fx_avg_rate', '월평균 원/달러 환율', 'number'],
+      ['net_income', '순이익', 'money', false, true],
+      ['assets', '자산총계', 'money', false, true],
+      ['liabilities', '부채총계', 'money', false, true],
+      ['inventory', '재고자산', 'money', false, true],
+      ['borrowings', '차입금', 'money', false, true],
+      ['current_assets', '유동자산', 'money', false, true],
+      ['current_liabilities', '유동부채', 'money', false, true],
+    ],
+  },
+  product_monthly: {
+    label: '제품별 실적', identity: 'product_name',
+    fields: [['product_name', '제품명', 'text', true], ['revenue', '매출', 'money', true], ['cost', '원가', 'money', true]],
+  },
+  customer_monthly: {
+    label: '거래처별 실적', identity: 'customer_name',
+    fields: [['customer_name', '거래처명', 'text', true], ['country', '국가', 'text'], ['revenue', '매출', 'money', true]],
+  },
+  material_purchase: {
+    label: '원자재 구매', identity: 'material_name',
+    fields: [['material_name', '원자재명', 'text', true], ['amount_krw', '원화 환산 구매 금액', 'money', true], ['currency', '결제 통화', 'text']],
+  },
+}
 
-const REC_KINDS = [
-  { key: 'product_monthly', label: '제품별 실적',
-    fields: [{ k: 'month', label: '월', type: 'month' }, { k: 'product_name', label: '제품명', type: 'text' },
-             { k: 'revenue', label: '매출(원)', type: 'number' }, { k: 'cost', label: '원가(원)', type: 'number' }],
-    cols: [['month', '월'], ['product_name', '제품명'], ['revenue', '매출'], ['cost', '원가'], ['margin', '수익률']] },
-  { key: 'customer_monthly', label: '거래처별 실적',
-    fields: [{ k: 'month', label: '월', type: 'month' }, { k: 'customer_name', label: '거래처명', type: 'text' },
-             { k: 'country', label: '국가', type: 'text' }, { k: 'revenue', label: '매출(원)', type: 'number' }],
-    cols: [['month', '월'], ['customer_name', '거래처명'], ['country', '국가'], ['revenue', '매출']] },
-  { key: 'material_purchase', label: '원자재 구매',
-    fields: [{ k: 'month', label: '월', type: 'month' }, { k: 'material_name', label: '원자재명', type: 'text' },
-             { k: 'amount_krw', label: '금액(원)', type: 'number' }, { k: 'currency', label: '통화', type: 'text' }],
-    cols: [['month', '월'], ['material_name', '원자재명'], ['amount_krw', '금액'], ['currency', '통화']] },
-]
+const PRIMARY = 'rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50'
+const SECONDARY = 'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50'
+const INPUT = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 disabled:bg-slate-50'
+const CELL = 'whitespace-nowrap px-3 py-2.5'
+const METHODS = { manual: '직접 입력', upload: '파일 업로드' }
+const KST = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const KST_MONTH = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit',
+})
 
-const EMPTY_FORM = { month: '', revenue: '', operating_profit: '', raw_material_cost: '',
-  labor_cost: '', other_cost: '', export_amount: '', import_amount: '', fx_avg_rate: '',
-  net_income: '', assets: '', liabilities: '', inventory: '', borrowings: '',
-  current_assets: '', current_liabilities: '' }
+function fieldLabel(kind, field) {
+  return field === 'month' ? '월' : KINDS[kind].fields.find(([key]) => key === field)?.[1] || field
+}
 
-// 선택 입력 항목 — 비우면 NULL로 저장되어 KPI에서 '데이터 부족'으로 표시된다
-const OPTIONAL_FIELDS = [
-  ['net_income', '순이익'], ['assets', '자산총계'], ['liabilities', '부채총계'],
-  ['inventory', '재고자산'], ['borrowings', '차입금'],
-  ['current_assets', '유동자산'], ['current_liabilities', '유동부채'],
-]
+function displayValue(kind, field, value, precise = false) {
+  if (value == null || value === '') return '—'
+  const type = KINDS[kind].fields.find(([key]) => key === field)?.[2]
+  if (type === 'money') {
+    return precise ? value.toLocaleString('ko-KR', { maximumSignificantDigits: 21 }) + '원' : fmtWon(value)
+  }
+  if (type === 'number') {
+    return precise ? value.toLocaleString('ko-KR', { maximumSignificantDigits: 21 }) : fmtNum(value, 2)
+  }
+  return value
+}
+
+function DataTable({ columns, children }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 text-xs text-slate-600">
+          <tr>{columns.map(label => <th key={label} scope="col" className={CELL + ' font-medium'}>{label}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">{children}</tbody>
+      </table>
+    </div>
+  )
+}
+
+function UploadPreview({ preview }) {
+  const { data_kind: kind, errors, changes, columns } = preview
+  const [errorPage, setErrorPage] = useState(0)
+  const pageSize = 20
+  const firstError = errorPage * pageSize
+  const lastError = Math.min(firstError + pageSize, errors.length)
+  return (
+    <Card className="overflow-hidden">
+      <div className="p-4 sm:p-5">
+        <SectionTitle right={<span className="text-xs text-slate-600">전체 {preview.row_count.toLocaleString('ko-KR')}행</span>}>
+          업로드 미리보기 · {preview.data_kind_label}
+        </SectionTitle>
+        <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          {[
+            ['신규', preview.inserted, 'green'], ['갱신', preview.updated, 'blue'],
+            ['변경 없음', preview.unchanged, 'slate'], ['오류', preview.error_count, preview.error_count ? 'red' : 'slate'],
+          ].map(([label, count, tone]) => (
+            <div key={label} className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5">
+              <Badge tone={tone}>{label}</Badge>
+              <span className="font-semibold tabular-nums text-slate-900">{count.toLocaleString('ko-KR')}건</span>
+            </div>
+          ))}
+        </div>
+        {preview.months.length > 0 && (
+          <p className="mt-3 text-xs text-slate-600">
+            파일의 기준 월 {preview.months.length <= 3
+              ? preview.months.join(', ')
+              : preview.months[0] + ' ~ ' + preview.months.at(-1) + ' · ' + preview.months.length + '개월'}
+          </p>
+        )}
+        {preview.warnings.map(warning => <p key={warning} className="mt-2 text-xs text-amber-800">{warning}</p>)}
+        {errors.length > 0 && (
+          <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+            <p className="font-semibold">아래 오류를 수정한 파일을 다시 선택하세요.</p>
+            <ul className="mt-2 max-h-44 list-disc space-y-1 overflow-y-auto pl-5">
+              {errors.slice(firstError, lastError).map(({ row, fields }) => (
+                <li key={row}>{row}행 · {fields.map(({ field, message }) => fieldLabel(kind, field) + ' ' + message).join(' / ')}</li>
+              ))}
+            </ul>
+            {errors.length > pageSize && (
+              <div className="mt-3 flex items-center gap-2 text-xs">
+                <button type="button" className={SECONDARY} disabled={!errorPage} onClick={() => setErrorPage(errorPage - 1)}>이전 오류</button>
+                <span aria-live="polite">{firstError + 1}–{lastError} / {errors.length}행</span>
+                <button type="button" className={SECONDARY} disabled={lastError === errors.length} onClick={() => setErrorPage(errorPage + 1)}>다음 오류</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {changes.length > 0 && (
+        <div className="border-t border-slate-200">
+          <div className="px-4 pt-4 sm:px-5">
+            <SectionTitle>갱신되는 값</SectionTitle>
+            {preview.updated > changes.length && <p className="mb-3 text-xs text-slate-600">갱신 대상 중 처음 {changes.length}행을 표시합니다.</p>}
+          </div>
+          <DataTable columns={['파일 행', '기준 월', '대상', '항목', '기존 값', '변경 값']}>
+            {changes.flatMap(change => Object.entries(change.fields).map(([field, values]) => (
+              <tr key={change.row + '-' + field}>
+                <td className={CELL}>{change.row}행</td>
+                <td className={CELL}>{change.month}</td>
+                <td className={CELL}>{change.name || KINDS[kind].label}</td>
+                <td className={CELL}>{fieldLabel(kind, field)}</td>
+                <td className={CELL + ' text-slate-600'}>{displayValue(kind, field, values.before, true)}</td>
+                <td className={CELL + ' bg-brand-50 font-medium text-brand-800'}>{displayValue(kind, field, values.after, true)}</td>
+              </tr>
+            )))}
+          </DataTable>
+        </div>
+      )}
+      {columns.length > 0 && (
+        <details className="border-t border-slate-200">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700 sm:px-5">
+            검증 통과 행 예시 · {preview.preview.length}행
+          </summary>
+          <DataTable columns={columns.map(field => fieldLabel(kind, field))}>
+            {preview.preview.map((row, index) => (
+              <tr key={index}>
+                {columns.map(field => <td key={field} className={CELL}>{displayValue(kind, field, row[field], true)}</td>)}
+              </tr>
+            ))}
+          </DataTable>
+        </details>
+      )}
+    </Card>
+  )
+}
 
 export default function InternalData() {
   const { user } = useAuth()
   const canWrite = ['OWNER', 'ADMIN', 'MEMBER'].includes(user?.role)
-  const [tab, setTab] = useState('monthly')
-  const [rows, setRows] = useState([])
-  const [uploads, setUploads] = useState([])
-  const [form, setForm] = useState(EMPTY_FORM)
-  const [editing, setEditing] = useState(null)
+  const [month, setMonth] = useState(() => KST_MONTH.format(new Date()))
   const [kind, setKind] = useState('financial_monthly')
+  const [tab, setTab] = useState('data')
+  const [summary, setSummary] = useState(null)
+  const [rows, setRows] = useState(null)
+  const [uploads, setUploads] = useState(null)
+  const [form, setForm] = useState(null)
+  const [editing, setEditing] = useState(false)
   const [file, setFile] = useState(null)
-  const [msg, setMsg] = useState('')
-  const [error, setError] = useState('')
-  const [result, setResult] = useState(null)
   const [preview, setPreview] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [recKind, setRecKind] = useState('product_monthly')
-  const [recRows, setRecRows] = useState([])
-  const [recForm, setRecForm] = useState({})
-  const fileRef = useRef()
+  const [busy, setBusy] = useState('')
+  const requestInProgress = useRef(false)
+  const [revision, setRevision] = useState(0)
+  const [feedback, setFeedback] = useState({ message: '', error: '' })
+  const [loadErrors, setLoadErrors] = useState({})
+  const config = KINDS[kind]
+  const route = config.identity ? '/api/financial/records/' + kind : '/api/financial/monthly'
 
-  const load = () => {
-    setLoading(true)
-    Promise.all([
-      api('/api/financial/monthly?months=36'),
-      api('/api/financial/uploads'),
-    ]).then(([m, u]) => { setRows(m); setUploads(u) })
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
+  useEffect(() => {
+    let active = true
+    setSummary(null)
+    setLoadErrors(previous => ({ ...previous, summary: '' }))
+    if (month) {
+      api('/api/financial/summary?month=' + encodeURIComponent(month))
+        .then(data => { if (active) setSummary(data) })
+        .catch(error => { if (active) setLoadErrors(previous => ({ ...previous, summary: error.message })) })
+    }
+    return () => { active = false }
+  }, [month, revision])
+
+  useEffect(() => {
+    let active = true
+    setRows(null)
+    setUploads(null)
+    setLoadErrors(previous => ({ ...previous, table: '' }))
+    if (tab === 'history' || (tab === 'data' && month)) {
+      const path = tab === 'history' ? '/api/financial/uploads'
+        : route + '?month=' + encodeURIComponent(month)
+      api(path)
+        .then(data => {
+          if (!active) return
+          if (tab === 'history') setUploads(data)
+          else setRows(data)
+        })
+        .catch(error => { if (active) setLoadErrors(previous => ({ ...previous, table: error.message })) })
+    }
+    return () => { active = false }
+  }, [tab, route, month, revision])
+
+  const clearFeedback = () => setFeedback({ message: '', error: '' })
+  const changeView = (next, nextKind = kind) => {
+    clearFeedback()
+    if (next !== tab || nextKind !== kind) setRows(null)
+    setKind(nextKind)
+    setTab(next)
+    setForm(null)
+    setEditing(false)
+    if (next !== 'upload' || nextKind !== kind) {
+      setFile(null)
+      setPreview(null)
+    }
   }
-  useEffect(load, [])
+  const openForm = (row = null) => {
+    changeView('data')
+    setEditing(Boolean(row))
+    setForm(Object.fromEntries(config.fields.map(([field]) => [field, row?.[field] ?? (field === 'currency' ? 'KRW' : '')])))
+  }
 
-  const num = v => (v === '' ? 0 : Number(v))
-
-  const saveRow = async (e) => {
-    e.preventDefault()
-    setError(''); setMsg('')
+  const perform = async (action, operation) => {
+    if (requestInProgress.current) return
+    requestInProgress.current = true
+    clearFeedback()
+    setBusy(action)
     try {
-      const body = { month: form.month }
-      ;['revenue','operating_profit','raw_material_cost','labor_cost','other_cost','export_amount','import_amount','fx_avg_rate']
-        .forEach(k => body[k] = num(form[k]))
-      // 선택 항목: 비워두면 null(미입력)로 저장 — 0으로 대체하지 않는다
-      OPTIONAL_FIELDS.forEach(([k]) => { body[k] = form[k] === '' ? null : Number(form[k]) })
-      const res = await api('/api/financial/monthly', { method: 'POST', body })
-      setMsg(`저장 완료: ${form.month} (자동 분석 실행 — 알림 ${res.pipeline?.new_alerts ?? 0}건, 분석 ${res.pipeline?.new_analyses ?? 0}건 생성)`)
-      setForm(EMPTY_FORM); setEditing(null)
-      load()
-    } catch (err) { setError(err.message) }
+      await operation()
+    } catch (error) {
+      setFeedback({ message: '', error: error.message })
+    } finally {
+      requestInProgress.current = false
+      setBusy('')
+    }
   }
 
-  const delRow = async (month) => {
-    if (!confirm(`${month} 데이터를 삭제할까요?`)) return
-    try { await api(`/api/financial/monthly/${month}`, { method: 'DELETE' }); load() }
-    catch (e) { setError(e.message) }
+  const saveRow = event => {
+    event.preventDefault()
+    perform('save', async () => {
+      const body = { month }
+      for (const [field, label, type, required, nullable] of config.fields) {
+        const value = String(form[field]).trim()
+        if (!value && required) throw new Error(label + ' 값을 입력하세요.')
+        if (value) {
+          const parsed = type === 'text' ? value : Number(value)
+          if (type !== 'text' && !Number.isFinite(parsed)) throw new Error(label + '에는 유한한 숫자를 입력하세요.')
+          body[field] = parsed
+        } else if (nullable) {
+          body[field] = null
+        }
+      }
+      if (!editing && rows?.some(row => !config.identity || row[config.identity] === body[config.identity])) {
+        if (!window.confirm('이 식별값의 데이터가 이미 있습니다. 기존 값을 갱신할까요?')) return
+      }
+      const result = await api(route, { method: 'POST', body })
+      setForm(null)
+      setEditing(false)
+      setRevision(value => value + 1)
+      const analysis = result.pipeline ? ' · 분석 ' + result.pipeline.new_analyses + '건 생성' : ''
+      setFeedback({ error: '', message: month + ' ' + config.label + ' 저장 완료' + analysis })
+    })
   }
 
-  const editRow = (r) => {
-    setEditing(r.month)
-    const f = { ...EMPTY_FORM }
-    Object.keys(f).forEach(k => f[k] = r[k] ?? '')
-    setForm(f)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  const deleteRow = row => {
+    if (!window.confirm((row[config.identity] || month) + ' 데이터를 삭제할까요?')) return
+    perform('delete', async () => {
+      await api(route + '/' + (config.identity ? row.id : row.month), { method: 'DELETE' })
+      setForm(null)
+      setEditing(false)
+      setRevision(value => value + 1)
+      setFeedback({ error: '', message: '데이터를 삭제했습니다.' })
+    })
   }
 
-  const doPreview = async (e) => {
-    e.preventDefault()
-    if (!file) { setError('파일을 선택하세요.'); return }
-    setError(''); setMsg(''); setResult(null)
-    const fd = new FormData()
-    fd.append('file', file)
-    fd.append('data_kind', kind)
-    try {
-      const res = await api('/api/financial/upload/preview', { method: 'POST', formData: fd })
-      setPreview(res)
-    } catch (err) { setPreview(null); setError(err.message) }
+  const canConfirmUpload = Boolean(file && preview?.data_kind === kind && preview.can_confirm && preview.preview_token)
+  const upload = confirm => {
+    if (!file || (confirm && !canConfirmUpload)) return
+    return perform(confirm ? 'confirm' : 'preview', async () => {
+      if (!confirm) setPreview(null)
+      let result
+      try {
+        result = await uploadFinancialFile(file, kind, confirm ? preview.preview_token : null)
+      } catch (error) {
+        if (confirm) setPreview(null)
+        throw error
+      }
+      if (!confirm) {
+        setPreview(result)
+        return
+      }
+      changeView('data')
+      if (!result.months.includes(month) && result.months.length) setMonth(result.months.at(-1))
+      setRevision(value => value + 1)
+      const analysis = result.pipeline ? ' · 분석 ' + result.pipeline.new_analyses + '건 생성' : ''
+      setFeedback({
+        error: '', uploaded: true, message: '등록 완료 · 신규 ' + result.inserted + '건 · 갱신 ' + result.updated
+          + '건 · 변경 없음 ' + result.unchanged + '건' + analysis
+          + (result.warnings.length ? ' · ' + result.warnings.join(' / ') : ''),
+      })
+    })
   }
 
-  const doUpload = async (e) => {
-    e.preventDefault()
-    if (!file) { setError('파일을 선택하세요.'); return }
-    setError(''); setMsg(''); setResult(null)
-    const fd = new FormData()
-    fd.append('file', file)
-    fd.append('data_kind', kind)
-    try {
-      const res = await api('/api/financial/upload', { method: 'POST', formData: fd })
-      setResult(res)
-      setMsg(`업로드 완료: ${res.row_count}행 처리 (신규 ${res.inserted}, 갱신 ${res.updated})`)
-      setFile(null); setPreview(null)
-      if (fileRef.current) fileRef.current.value = ''
-      load()
-    } catch (err) { setError(err.message) }
-  }
-
-  const loadRecords = (k = recKind) => {
-    api(`/api/financial/records/${k}`).then(setRecRows).catch(e => setError(e.message))
-  }
-  useEffect(() => { if (tab === 'records') loadRecords() }, [tab, recKind])
-
-  const saveRecord = async (e) => {
-    e.preventDefault()
-    setError(''); setMsg('')
-    try {
-      await api(`/api/financial/records/${recKind}`, { method: 'POST', body: recForm })
-      setMsg('저장되었습니다. (같은 월·명칭 데이터는 덮어씁니다)')
-      setRecForm({})
-      loadRecords()
-    } catch (err) { setError(err.message) }
-  }
-
-  const delRecord = async (id) => {
-    if (!confirm('이 데이터를 삭제할까요?')) return
-    try { await api(`/api/financial/records/${recKind}/${id}`, { method: 'DELETE' }); loadRecords() }
-    catch (e) { setError(e.message) }
-  }
-
-  const downloadTemplate = async () => {
-    const blob = await api('/api/financial/template')
+  const downloadTemplate = () => perform('template', async () => {
+    const blob = await api('/api/financial/template?data_kind=' + encodeURIComponent(kind))
     const url = URL.createObjectURL(blob)
-    const a = document.createElement('a'); a.href = url; a.download = 'template.xlsx'; a.click()
-    URL.revokeObjectURL(url)
-  }
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'dayribbon_' + kind + '.xlsx'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  })
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-bold text-slate-900">내부 데이터 관리</h1>
-        <p className="text-xs text-slate-500">월별 재무·제품·거래처·원자재 데이터를 등록하면 대시보드와 분석에 자동 반영됩니다</p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-900">내부 데이터 관리</h1>
+            {user?.company_name && <Badge tone={user.company_name.startsWith('(데모)') ? 'purple' : 'slate'}>{user.company_name}</Badge>}
+          </div>
+          <p className="mt-1 text-sm text-slate-600">기준 월별 등록 현황을 확인하고, 재무 데이터를 검증한 뒤 저장합니다.</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-xs font-medium text-slate-600">
+            기준 월
+            <input type="month" required min="0001-01" max="9999-12" className={INPUT} value={month} disabled={Boolean(busy)}
+              onChange={event => {
+                if (!event.target.value || !event.target.validity.valid) return
+                setMonth(event.target.value)
+                setSummary(null)
+                setRows(null)
+                setForm(null)
+                setEditing(false)
+                clearFeedback()
+              }} />
+          </label>
+          {canWrite && (
+            <>
+              <button type="button" className={SECONDARY} disabled={Boolean(busy)} onClick={() => openForm()}>직접 입력</button>
+              <button type="button" className={PRIMARY} disabled={Boolean(busy)} onClick={() => changeView('upload')}>파일 업로드</button>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="flex gap-2 border-b border-slate-200">
-        {[['monthly', '월별 재무 데이터'], ['records', '제품·거래처·원자재'], ['upload', '파일 업로드'], ['history', '업로드 이력']].map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-            {l}
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+        {Object.entries(KINDS).map(([key, item]) => {
+          const data = summary?.[key]
+          const countLabel = data
+            ? (data.count ? data.count.toLocaleString('ko-KR') + '건 등록' : '미등록')
+            : (loadErrors.summary ? '조회 실패' : '조회 중')
+          return (
+            <button key={key} type="button" aria-pressed={tab === 'data' && key === kind} disabled={Boolean(busy)}
+              onClick={() => changeView('data', key)}
+              className={'min-w-0 rounded-xl border p-3 text-left shadow-sm hover:border-brand-400 sm:p-4 '
+                + (key === kind ? 'border-brand-300 bg-brand-50' : 'border-slate-200 bg-white')}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-900">{item.label}</span>
+                {data?.needs_review && <Badge tone="amber">데이터 확인 필요</Badge>}
+              </div>
+              <div className="mt-3 text-lg font-semibold tabular-nums text-slate-900">{countLabel}</div>
+              <div className="mt-1 text-xs text-slate-600">
+                {data?.registered_at ? '최근 ' + KST.format(new Date(data.registered_at)) : data?.count ? '등록 시각 기록 없음' : '—'}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      <nav aria-label="내부 데이터 관리" className="flex flex-wrap gap-1 border-b border-slate-200">
+        {[['data', '등록 데이터'], ...(canWrite ? [['upload', '파일 업로드']] : []), ['history', '업로드 이력']].map(([key, label]) => (
+          <button key={key} type="button" disabled={Boolean(busy)} aria-current={tab === key ? 'page' : undefined}
+            onClick={() => changeView(key)}
+            className={'whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium '
+              + (tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900')}>
+            {label}
           </button>
         ))}
-      </div>
+      </nav>
 
-      <ErrorBox error={error} />
-      {msg && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2.5 text-sm">{msg}</div>}
-      {result?.warnings?.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-700 rounded-lg px-4 py-2.5 text-sm">
-          업로드 경고: {result.warnings.join(' / ')}
+      <ErrorBox error={feedback.error || loadErrors.summary || loadErrors.table} />
+      {feedback.message && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <p role="status">{feedback.message}</p>
+          {feedback.uploaded && <button type="button" className="font-semibold underline" onClick={() => changeView('history')}>업로드 이력 보기</button>}
         </div>
       )}
 
-      {tab === 'monthly' && (
+      {tab === 'data' && (
         <>
-          {canWrite && (
-            <Card className="p-4">
-              <SectionTitle>{editing ? `${editing} 수정` : '월별 재무 직접 입력'}</SectionTitle>
-              <form onSubmit={saveRow} className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <label className="text-xs text-slate-500">월 (YYYY-MM)
-                  <input required pattern="\d{4}-\d{2}" value={form.month} onChange={e => setForm({ ...form, month: e.target.value })}
-                    className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" placeholder="2026-10" /></label>
-                {['revenue', 'operating_profit', 'raw_material_cost', 'labor_cost', 'other_cost', 'export_amount', 'import_amount', 'fx_avg_rate'].map(k => (
-                  <label key={k} className="text-xs text-slate-500">{{ revenue: '매출', operating_profit: '영업이익', raw_material_cost: '원자재비', labor_cost: '인건비', other_cost: '기타비용', export_amount: '수출액', import_amount: '수입액', fx_avg_rate: '평균환율' }[k]} (원)
-                    <input type="number" step="any" value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })}
-                      className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
+          {canWrite && form && (
+            <Card className="p-4 sm:p-5">
+              <SectionTitle>{month} {config.label} {editing ? '수정' : '직접 입력'}</SectionTitle>
+              <form onSubmit={saveRow} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {config.fields.map(([field, label, type, required]) => (
+                  <label key={field} className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">
+                    {label}{type === 'money' ? ' (원)' : type === 'number' ? ' (원/USD)' : ''}{required && ' *'}
+                    <input type={type === 'text' ? 'text' : 'number'} step="any" required={required}
+                      readOnly={editing && config.identity === field} disabled={Boolean(busy)}
+                      value={form[field]} onChange={event => setForm({ ...form, [field]: event.target.value })} className={INPUT + ' w-full'} />
+                  </label>
                 ))}
-                <div className="col-span-2 md:col-span-4 text-xs font-semibold text-slate-500 border-t border-slate-100 pt-2">
-                  선택 항목 (비우면 미입력 — KPI에서 '데이터 부족'으로 표시)
-                </div>
-                {OPTIONAL_FIELDS.map(([k, label]) => (
-                  <label key={k} className="text-xs text-slate-500">{label} (원)
-                    <input type="number" step="any" value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })}
-                      className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
-                ))}
-                <div className="col-span-2 md:col-span-4 flex gap-2">
-                  <button className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700">{editing ? '수정 저장' : '등록'}</button>
-                  {editing && <button type="button" onClick={() => { setEditing(null); setForm(EMPTY_FORM) }}
-                    className="border border-slate-300 text-sm rounded-lg px-4 py-2">취소</button>}
+                {kind === 'financial_monthly' && (
+                  <p className="col-span-full text-xs text-slate-600">
+                    순이익부터 유동부채까지의 선택 항목은 비우면 미입력으로 저장합니다.
+                  </p>
+                )}
+                <div className="col-span-full flex gap-2">
+                  <button type="submit" className={PRIMARY} disabled={Boolean(busy) || rows === null}>{busy === 'save' ? '저장 중…' : '저장'}</button>
+                  <button type="button" className={SECONDARY} disabled={Boolean(busy)} onClick={() => { setForm(null); setEditing(false) }}>취소</button>
                 </div>
               </form>
             </Card>
           )}
-          <Card className="overflow-hidden">
-            {loading ? <Loading /> : rows.length === 0 ? <EmptyState title="등록된 데이터 없음" /> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-xs text-slate-500">
-                    <tr>
-                      {['월', '매출', '영업이익', '영업이익률', '원자재비', '인건비', '수출액', '수입액', '환율', ...(canWrite ? ['관리'] : [])].map(h => (
-                        <th key={h} className="px-3 py-2 text-left font-medium whitespace-nowrap">{h}</th>
+          <Card id="registered-data" role="region" aria-labelledby="registered-data-heading" className="overflow-hidden">
+            <div className="flex items-center justify-between gap-2 p-4 sm:px-5">
+              <h2 id="registered-data-heading"
+                className="text-sm font-semibold text-slate-800">{config.label}</h2>
+              <span className="text-xs text-slate-500">{month}</span>
+            </div>
+            {rows === null ? (!loadErrors.table && <Loading />) : rows.length === 0 ? (
+              <EmptyState title="선택한 월에 등록된 데이터가 없습니다" desc={canWrite ? '직접 입력하거나 Excel·CSV 파일을 업로드하세요.' : undefined} />
+            ) : (
+              <>
+                <DataTable columns={[...config.fields.map(([, label]) => label),
+                  ...((kind === 'financial_monthly' || kind === 'product_monthly') ? ['수익률'] : []),
+                  '마지막 등록', '등록 방식', ...(canWrite ? ['관리'] : [])]}>
+                  {rows.map(row => (
+                    <tr key={row.id} className="hover:bg-slate-50">
+                      {config.fields.map(([field]) => (
+                        <td key={field} className={CELL} title={displayValue(kind, field, row[field], true)}>{displayValue(kind, field, row[field])}</td>
                       ))}
+                      {(kind === 'financial_monthly' || kind === 'product_monthly') && (
+                        <td className={CELL}>{row.revenue ? fmtNum(100 * (kind === 'financial_monthly' ? row.operating_profit : row.revenue - row.cost) / row.revenue) + '%' : '—'}</td>
+                      )}
+                      <td className={CELL + ' text-xs text-slate-600'}>{row.registered_at ? KST.format(new Date(row.registered_at)) : '—'}</td>
+                      <td className={CELL + ' text-xs text-slate-600'}>{METHODS[row.registration_method] || '기록 없음'}</td>
+                      {canWrite && (
+                        <td className={CELL}>
+                          <button type="button" disabled={Boolean(busy)} onClick={() => openForm(row)} className="mr-3 text-xs font-medium text-brand-700 hover:underline">수정</button>
+                          <button type="button" disabled={Boolean(busy)} onClick={() => deleteRow(row)} className="text-xs font-medium text-rose-700 hover:underline">삭제</button>
+                        </td>
+                      )}
                     </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map(r => (
-                      <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
-                        <td className="px-3 py-2 font-medium whitespace-nowrap">{r.month}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.revenue)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.operating_profit)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{r.revenue ? (r.operating_profit / r.revenue * 100).toFixed(1) + '%' : '-'}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.raw_material_cost)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.labor_cost)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.export_amount)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{fmtWon(r.import_amount)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{r.fx_avg_rate}</td>
-                        {canWrite && (
-                          <td className="px-3 py-2 whitespace-nowrap">
-                            <button onClick={() => editRow(r)} className="text-brand-600 text-xs hover:underline mr-2">수정</button>
-                            <button onClick={() => delRow(r.month)} className="text-rose-500 text-xs hover:underline">삭제</button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </DataTable>
+                {summary?.[kind]?.count > rows.length && (
+                  <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-600">전체 {summary[kind].count}건 중 처음 {rows.length}건을 표시합니다.</p>
+                )}
+              </>
             )}
           </Card>
         </>
       )}
 
-      {tab === 'upload' && (
-        <div className="grid lg:grid-cols-2 gap-4">
-          <Card className="p-5">
-            <SectionTitle>Excel / CSV 업로드</SectionTitle>
-            {!canWrite && <div className="text-sm text-amber-600 bg-amber-50 rounded-lg p-3 mb-3">읽기 전용 권한으로는 업로드할 수 없습니다.</div>}
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-medium text-slate-600">데이터 종류</label>
-                <select value={kind} onChange={e => setKind(e.target.value)} disabled={!canWrite}
-                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
-                  {KINDS.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}
+      {tab === 'upload' && canWrite && (
+        <>
+          <Card className="p-4 sm:p-5">
+            <SectionTitle>Excel · CSV 파일 업로드</SectionTitle>
+            <div className="grid items-end gap-3 sm:grid-cols-[minmax(140px,1fr)_minmax(200px,2fr)_auto]">
+              <label className="grid gap-1 text-xs font-medium text-slate-600">
+                데이터 종류
+                <select value={kind} disabled={Boolean(busy)} className={INPUT} onChange={event => {
+                  setKind(event.target.value)
+                  setPreview(null)
+                  clearFeedback()
+                }}>
+                  {Object.entries(KINDS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
                 </select>
-                <div className="text-[11px] text-slate-400 mt-1">
-                  {KINDS.find(k => k.key === kind)?.desc}
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-600">파일 (.xlsx / .csv)</label>
-                <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" disabled={!canWrite}
-                  onChange={e => { setFile(e.target.files?.[0] || null); setPreview(null) }}
-                  className="mt-1 w-full text-sm border border-slate-300 rounded-lg px-3 py-2 file:mr-3 file:border-0 file:bg-brand-50 file:text-brand-700 file:rounded file:px-2 file:py-1" />
-              </div>
-              <div className="flex gap-2">
-                <button onClick={doPreview} disabled={!canWrite || !file}
-                  className="border border-brand-600 text-brand-700 text-sm rounded-lg px-4 py-2 hover:bg-brand-50 disabled:opacity-50">
-                  1. 미리보기
-                </button>
-                <button onClick={doUpload} disabled={!canWrite || !file}
-                  className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700 disabled:opacity-50">
-                  2. 업로드 확정
-                </button>
-                <button onClick={downloadTemplate}
-                  className="border border-slate-300 text-sm rounded-lg px-4 py-2 hover:bg-slate-50">
-                  양식 다운로드 (Excel)
-                </button>
-              </div>
-              {preview && (
-                <div className="border border-slate-200 rounded-lg p-3">
-                  <div className="text-xs font-semibold text-slate-700 mb-2">
-                    미리보기 — {preview.row_count}행 ({preview.note})
-                  </div>
-                  {preview.warnings.length > 0 && (
-                    <div className="text-[11px] text-amber-600 bg-amber-50 rounded p-2 mb-2">
-                      {preview.warnings.join(' / ')}
-                    </div>
-                  )}
-                  <div className="overflow-x-auto max-h-56 overflow-y-auto">
-                    <table className="w-full text-[11px]">
-                      <thead className="bg-slate-50 text-slate-500 sticky top-0">
-                        <tr>{preview.columns.map(c => <th key={c} className="px-2 py-1 text-left font-medium whitespace-nowrap">{c}</th>)}</tr>
-                      </thead>
-                      <tbody>
-                        {preview.preview.map((r, i) => (
-                          <tr key={i} className="border-t border-slate-100">
-                            {preview.columns.map(c => <td key={c} className="px-2 py-1 whitespace-nowrap">{r[c]}</td>)}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-              <div className="text-[11px] text-slate-400 leading-relaxed">
-                업로드 시 컬럼 매핑·결측치·중복·month 형식을 자동 검증하고, 같은 월 데이터는 덮어씁니다.
-                업로드 완료 후 자동 분석 파이프라인이 실행되어 위험 알림이 갱신됩니다.
-              </div>
+              </label>
+              <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-600">
+                파일 선택 (.xlsx, .csv)
+                <input type="file" accept=".xlsx,.csv" disabled={Boolean(busy)}
+                  onChange={event => { setFile(event.target.files?.[0] || null); setPreview(null); clearFeedback() }}
+                  className={INPUT + ' w-full file:mr-2 file:rounded file:border-0 file:bg-brand-50 file:px-2 file:text-brand-700'} />
+              </label>
+              <button type="button" className={SECONDARY} disabled={Boolean(busy)} onClick={downloadTemplate}>Excel 양식 받기</button>
+            </div>
+            <p className="mt-3 text-xs text-slate-600">
+              파일의 월을 기준으로 등록합니다. 필수 컬럼은 월, {config.fields.filter(([, , , required]) => required).map(([, label]) => label).join(', ')}입니다.
+              CSV는 UTF-8과 CP949를 지원합니다. 비어 있는 선택 항목은 기존 값을 유지합니다.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className={SECONDARY} disabled={!file || Boolean(busy)} onClick={() => upload(false)}>
+                {busy === 'preview' ? '검증 중…' : '1. 미리보기'}
+              </button>
+              <button type="button" className={PRIMARY}
+                disabled={!canConfirmUpload || Boolean(busy)} onClick={() => upload(true)}>
+                {busy === 'confirm' ? '등록 중…' : '2. 등록 확정'}
+              </button>
             </div>
           </Card>
-          <Card className="p-5">
-            <SectionTitle>검증 규칙 안내</SectionTitle>
-            <ul className="text-xs text-slate-600 space-y-2 list-disc pl-4">
-              <li>month 컬럼은 반드시 YYYY-MM 형식이어야 합니다.</li>
-              <li>월별 재무는 revenue·operating_profit이 필수입니다.</li>
-              <li>한글 컬럼명(매출, 영업이익, 원자재비 등)도 자동 변환됩니다.</li>
-              <li>결측치가 있으면 경고가 표시되고, 중복 행은 자동 제거됩니다.</li>
-              <li>PDF 재무제표 OCR은 데모 범위에서 지원하지 않습니다.</li>
-            </ul>
-            {result && (
-              <div className="mt-4 bg-slate-50 rounded-lg p-3 text-xs text-slate-600">
-                <div className="font-semibold mb-1">처리 결과</div>
-                <div>행 수: {result.row_count} · 신규 {result.inserted} · 갱신 {result.updated}</div>
-                {result.pipeline && (
-                  <div className="mt-1">자동 분석: 알림 {result.pipeline.new_alerts}건 · 분석 {result.pipeline.new_analyses}건 생성</div>
-                )}
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
-
-      {tab === 'records' && (
-        <>
-          <div className="flex gap-2">
-            {REC_KINDS.map(k => (
-              <button key={k.key} onClick={() => { setRecKind(k.key); setRecForm({}) }}
-                className={`px-3 py-1.5 text-xs rounded-full border ${recKind === k.key ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
-                {k.label}
-              </button>
-            ))}
-          </div>
-          {canWrite && (
-            <Card className="p-4">
-              <SectionTitle>{REC_KINDS.find(k => k.key === recKind)?.label} 직접 입력</SectionTitle>
-              <form onSubmit={saveRecord} className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {REC_KINDS.find(k => k.key === recKind).fields.map(f => (
-                  <label key={f.k} className="text-xs text-slate-500">{f.label}
-                    <input required={f.k !== 'country' && f.k !== 'currency'}
-                      type={f.type === 'number' ? 'number' : 'text'} step="any"
-                      placeholder={f.k === 'month' ? '2026-10' : ''}
-                      value={recForm[f.k] ?? ''}
-                      onChange={e => setRecForm({ ...recForm, [f.k]: f.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value })}
-                      className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" /></label>
-                ))}
-                <div className="col-span-2 md:col-span-4">
-                  <button className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700">등록/수정</button>
-                </div>
-              </form>
-            </Card>
-          )}
-          <Card className="overflow-hidden">
-            {recRows.length === 0 ? <EmptyState title="등록된 데이터 없음" /> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-xs text-slate-500">
-                    <tr>
-                      {REC_KINDS.find(k => k.key === recKind).cols.map(([, l]) => (
-                        <th key={l} className="px-3 py-2 text-left font-medium whitespace-nowrap">{l}</th>
-                      ))}
-                      {canWrite && <th className="px-3 py-2 text-left font-medium">관리</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recRows.map(r => (
-                      <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
-                        {REC_KINDS.find(k => k.key === recKind).cols.map(([c]) => (
-                          <td key={c} className="px-3 py-2 whitespace-nowrap">
-                            {c === 'margin'
-                              ? (r.revenue ? ((r.revenue - r.cost) / r.revenue * 100).toFixed(1) + '%' : '-')
-                              : typeof r[c] === 'number' && c !== 'month' ? fmtWon(r[c]) : r[c]}
-                          </td>
-                        ))}
-                        {canWrite && (
-                          <td className="px-3 py-2">
-                            <button onClick={() => delRecord(r.id)} className="text-rose-500 text-xs hover:underline">삭제</button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
+          {preview && <UploadPreview preview={preview} />}
         </>
       )}
 
       {tab === 'history' && (
         <Card className="overflow-hidden">
-          {uploads.length === 0 ? <EmptyState title="업로드 이력이 없습니다" /> : (
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500">
-                <tr>{['파일명', '종류', '형식', '상태', '행 수', '경고', '업로드자', '일시'].map(h => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {uploads.map(u => (
-                  <tr key={u.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2">{u.filename}</td>
-                    <td className="px-3 py-2"><Badge tone="blue">{u.data_kind_label}</Badge></td>
-                    <td className="px-3 py-2 uppercase">{u.file_type}</td>
-                    <td className="px-3 py-2"><Badge tone={u.status === '완료' ? 'green' : u.status === '오류' ? 'red' : 'amber'}>{u.status}</Badge></td>
-                    <td className="px-3 py-2">{u.row_count}</td>
-                    <td className="px-3 py-2 text-xs text-amber-600 max-w-[200px] truncate" title={u.warnings}>{u.warnings || '-'}</td>
-                    <td className="px-3 py-2">{u.uploaded_by}</td>
-                    <td className="px-3 py-2 text-xs text-slate-500">{u.created_at.slice(0, 16).replace('T', ' ')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="p-4 sm:px-5"><SectionTitle className="mb-0">최근 업로드 이력</SectionTitle></div>
+          {uploads === null ? (!loadErrors.table && <Loading />) : uploads.length === 0 ? (
+            <EmptyState title="업로드 이력이 없습니다" />
+          ) : (
+            <DataTable columns={['파일명', '데이터 종류', '형식', '상태', '전체 행', '신규', '갱신', '변경 없음', '오류 행', '등록자', '등록 시각', '처리 상세']}>
+              {uploads.map(item => (
+                <tr key={item.id}>
+                  <td className={CELL + ' font-medium'}>{item.filename}</td>
+                  <td className={CELL}>{item.data_kind_label}</td>
+                  <td className={CELL + ' uppercase'}>{item.file_type}</td>
+                  <td className={CELL}><Badge tone={item.status === '완료' ? 'green' : item.status === '오류' ? 'red' : 'amber'}>{item.status}</Badge></td>
+                  {[item.row_count, item.inserted, item.updated, item.unchanged, item.error_count].map((value, index) => (
+                    <td key={index} className={CELL + ' tabular-nums'}>{value?.toLocaleString('ko-KR') ?? '—'}</td>
+                  ))}
+                  <td className={CELL}>{item.uploaded_by || '—'}</td>
+                  <td className={CELL + ' text-xs text-slate-600'}>{item.created_at ? KST.format(new Date(item.created_at)) : '—'}</td>
+                  <td className="min-w-32 px-3 py-2.5 text-xs">
+                    {item.error || item.warnings ? (
+                      <details>
+                        <summary className="cursor-pointer font-medium text-brand-700">{item.error ? '실패 원인' : '경고 보기'}</summary>
+                        <p className="mt-1 max-w-xs break-words text-slate-700">{item.error || item.warnings}</p>
+                      </details>
+                    ) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
           )}
         </Card>
       )}

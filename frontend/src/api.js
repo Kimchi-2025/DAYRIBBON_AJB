@@ -39,6 +39,14 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
   return res.json()
 }
 
+export function uploadFinancialFile(file, kind, previewToken = null) {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('data_kind', kind)
+  if (previewToken) formData.append('preview_token', previewToken)
+  return api('/api/financial/upload' + (previewToken ? '' : '/preview'), { method: 'POST', formData })
+}
+
 export function fmtWon(v) {
   if (v === null || v === undefined || v === '') return '-'
   const n = Number(v)
