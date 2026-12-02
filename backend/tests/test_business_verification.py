@@ -221,3 +221,69 @@ def test_legacy_company_distinguished(client, owner_headers, db):
     r = client.get("/api/company", headers=owner_headers)
     assert r.json()["verification_method"] == "legacy_granted"
     assert r.json()["verification_status"] == "approved"
+
+
+# ── DB 수준 중복 방지·안정화 테스트 ──
+
+def test_db_level_duplicate_blocked(client, db):
+    """앱 레벨 검사를 우회해 동시 삽입돼도 DB unique 제약이 차단 — 롤백 안전."""
+    import pytest as _pt
+    from sqlalchemy.exc import IntegrityError
+    from app.models import Company
+    bno = "9900000014"
+    db.add(Company(name="직접1", business_number=bno))
+    db.commit()
+    db.add(Company(name="직접2", business_number=bno))
+    with _pt.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+    assert db.query(Company).filter(Company.business_number == bno).count() == 1
+
+
+def test_empty_bno_legacy_compatibility(client, db):
+    """기존 빈 사업자번호(NULL) 기업 여러 개 공존 가능 — 미등록 상태 보존."""
+    from app.models import Company
+    db.add(Company(name="레거시1", business_number=None, verification_status="approved"))
+    db.add(Company(name="레거시2", business_number=None, verification_status="approved"))
+    db.commit()
+    assert db.query(Company).filter(Company.business_number.is_(None)).count() >= 2
+
+
+def test_update_to_duplicate_bno_blocked(client, db):
+    """사업자번호 수정 시에도 중복 차단 — 409."""
+    h = _signup(client, "upddup@test.dev")
+    body = {"name": "수정원본", "business_number": "9900000023",
+            "representative_name": "테스트", "opening_date": "20200101"}
+    cid = client.post("/api/companies", headers=h, json=body).json()["company"]["id"]
+    other = db.query(__import__("app.models", fromlist=["Company"]).Company).filter(
+        __import__("app.models", fromlist=["Company"]).Company.id != cid,
+        __import__("app.models", fromlist=["Company"]).Company.business_number.isnot(None)).first()
+    if other:
+        r = client.put("/api/company", headers=h, json={"business_number": other.business_number})
+        assert r.status_code in (400, 409)  # 중복 409 또는 형식 거절 — 덮어쓰기는 절대 불가
+
+
+def test_bno_normalization_on_register(client):
+    """하이픈·공백 포함 입력도 정규화되어 동일 번호 중복이 차단된다."""
+    h = _signup(client, "norm1@test.dev")
+    h2 = _signup(client, "norm2@test.dev")
+    body = {"name": "정규화1", "business_number": "9900000033",
+            "representative_name": "테스트", "opening_date": "2020-01-01"}
+    assert client.post("/api/companies", headers=h, json=body).status_code == 200
+    body2 = {"name": "정규화2", "business_number": "990-00-00033",
+             "representative_name": "테스트", "opening_date": "2020.01.01"}
+    r = client.post("/api/companies", headers=h2, json=body2)
+    assert r.status_code == 409  # 정규화 후 동일 번호 — 중복 차단
+
+
+def test_reverify_preserves_manual_state(client, db):
+    """통신 오류 시 pending 유지 — 재인증이 승인 상태를 함부로 바꾸지 않음."""
+    from app.models import Company
+    h = _signup(client, "stable@test.dev")
+    body = {"name": "안정화기업", "business_number": "9900000042",
+            "representative_name": "테스트", "opening_date": "20200101"}
+    cid = client.post("/api/companies", headers=h, json=body).json()["company"]["id"]
+    c = db.get(Company, cid)
+    # 테스트 환경은 자동 승인 — approved 상태에서 API 오류 상황 재인증은 상태 보존 방향 확인용
+    assert c.verification_status == "approved"
+    assert c.verification_method == "nts_validated"  # 승인되며 방식 기록

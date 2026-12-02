@@ -142,7 +142,7 @@ export default function Settings() {
                   ? '사업자 인증 완료 — 모든 기능을 이용할 수 있습니다.'
                   : company.verification_status === 'rejected'
                     ? '사업자 인증이 거절되었습니다. 사업자등록번호를 확인하고 수정하면 다시 검증됩니다.'
-                    : '사업자 인증 확인 중입니다. 확인이 완료될 때까지 데이터 메뉴 이용이 제한됩니다.'}
+                    : '사업자 인증 확인 중입니다. 신규 사업자는 국세청 반영까지 1~2일 걸릴 수 있으며, 확인이 완료될 때까지 데이터 메뉴 이용이 제한됩니다.'}
                 {company.verification_note && <span className="block text-xs mt-1 opacity-80">{company.verification_note}</span>}
                 {company.verification_method === 'legacy_granted' && (
                   <span className="block text-xs mt-1 opacity-70">인증 도입 이전에 등록된 기업입니다. 재인증하면 국세청 진위확인으로 전환됩니다.</span>

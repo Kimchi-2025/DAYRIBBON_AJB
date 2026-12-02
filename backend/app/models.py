@@ -15,6 +15,8 @@ def utcnow():
 
 class Company(Base):
     __tablename__ = "companies"
+    # DB 수준 중복 방지 — NULL(미등록)은 서로 다른 값으로 허용(SQLite·MySQL 공통)
+    __table_args__ = (UniqueConstraint("business_number", name="uq_companies_business_number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 신규 등록 기업은 빈 상태로 시작 (데모 기본값 없음 — 시드가 명시적으로 채움)
@@ -37,7 +39,7 @@ class Company(Base):
     # 기업별 외부 AI(LLM) 전송 승인 — 미승인 시 실데이터를 외부 LLM에 보내지 않음
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, default=False)
     # 사업자 인증 — 사업자등록번호는 기업 등록 시 필수, 법인등록번호는 법인만 선택 입력
-    business_number: Mapped[str] = mapped_column(String(20), default="")
+    business_number: Mapped[str | None] = mapped_column(String(20), nullable=True)  # NULL = 미등록(기존 기업). unique 인덱스 대상
     corporate_number: Mapped[str] = mapped_column(String(20), default="")
     # 가입 승인 상태 — approved(정상 사업자 확인) / pending(확인 대기) / rejected(확인 실패)
     verification_status: Mapped[str] = mapped_column(String(20), default="pending")

@@ -17,6 +17,8 @@ os.environ["COLLECT_INTERVAL_SEC"] = "86400"
 # 테스트 중 실제 외부 호출 차단 (수집기는 mock으로 검증)
 os.environ["NEWS_COLLECT_ENABLED"] = "0"
 os.environ["GDELT_ENABLED"] = "0"
+# 실제 국세청 API 호출 방지 — 테스트는 모의 검증으로 대체하고 키는 비운다
+os.environ["NTS_API_KEY"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
