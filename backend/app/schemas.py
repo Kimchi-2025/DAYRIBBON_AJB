@@ -29,6 +29,8 @@ class PasswordResetConfirm(BaseModel):
 
 class CompanyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    business_number: str = Field(min_length=10, max_length=20)
+    corporate_number: str = ""
     business_type: Literal["corporation", "sole_proprietor"] = "corporation"
     industry: str = ""
     size: str = ""
@@ -60,6 +62,8 @@ class InviteAccept(BaseModel):
 
 class CompanyUpdate(BaseModel):
     name: Optional[str] = None
+    business_number: Optional[str] = None
+    corporate_number: Optional[str] = None
     business_type: Optional[Literal["corporation", "sole_proprietor"]] = None
     industry: Optional[str] = None
     size: Optional[str] = None

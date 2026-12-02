@@ -167,7 +167,7 @@ def test_dashboard_and_analysis_refresh_after_internal_data_changes(client, owne
     })
     assert account.status_code == 200
     headers = {"Authorization": f"Bearer {account.json()['token']}"}
-    assert client.post("/api/companies", headers=headers, json={"name": "갱신 검증 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=headers, json={"business_number": "1234567896", "name": "갱신 검증 기업"}).status_code == 200
     prior, month = month_range(2)
     base = "/api/financial"
 
@@ -223,7 +223,7 @@ def test_upload_template_round_trip(client, owner_headers, kind, headers, field,
 
     path = "/api/financial"
     params = {} if kind == "financial_monthly" else {"data_kind": kind}
-    response = client.get(path + "/template", params=params)
+    response = client.get(path + "/template", params=params, headers=owner_headers)
     assert response.status_code == 200
     book = load_workbook(io.BytesIO(response.content))
     assert book.sheetnames == ["데이터 입력", "입력 안내", "데모 입력 예시"]

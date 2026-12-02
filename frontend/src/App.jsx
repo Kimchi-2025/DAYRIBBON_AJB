@@ -17,6 +17,7 @@ import Alerts from './pages/Alerts'
 import Decisions from './pages/Decisions'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
+import Guide from './pages/Guide'
 import AuditLog from './pages/AuditLog'
 import Ops from './pages/Ops'
 
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="decisions" element={<Decisions />} />
         <Route path="reports" element={<Reports />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="guide" element={<Guide />} />
         <Route path="audit" element={<AuditLog />} />
         <Route path="ops" element={<Ops />} />
       </Route>

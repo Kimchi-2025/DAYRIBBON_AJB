@@ -128,7 +128,7 @@ def test_report_company_isolation(client, db):
     r = rs.create_report(db, 1, "2026-10", "시스템")
     db.commit()
     h_b = _signup(client, "b-rep@test.dev")
-    client.post("/api/companies", headers=h_b, json={"name": "격리기업A"})
+    client.post("/api/companies", headers=h_b, json={"business_number": "1234567896", "name": "격리기업A"})
     assert client.get(f"/api/reports/{r.id}", headers=h_b).status_code == 404
     assert client.get(f"/api/reports/{r.id}/pdf", headers=h_b).status_code == 404
 
@@ -138,7 +138,7 @@ def test_delivery_list_company_isolation(client, db):
     ds.enqueue_delivery(db, 1, "email", "a1@x.dev", "격리제목XYZ", "m")
     db.commit()
     h_b = _signup(client, "b-del@test.dev")
-    client.post("/api/companies", headers=h_b, json={"name": "격리기업B"})
+    client.post("/api/companies", headers=h_b, json={"business_number": "1234567896", "name": "격리기업B"})
     items = client.get("/api/deliveries", headers=h_b).json()["items"]
     assert all(i["title"] != "격리제목XYZ" for i in items)
     h_a = _login_demo_owner(client)

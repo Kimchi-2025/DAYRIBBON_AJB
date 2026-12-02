@@ -4,7 +4,8 @@ import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading, SectionTitle } from '../components/ui'
 
 const FIELDS = [
-  ['name', '기업명'], ['business_type', '사업자 유형'], ['industry', '업종'], ['size', '기업 규모'],
+  ['name', '기업명'], ['business_number', '사업자등록번호 (수정 시 재검증)'], ['corporate_number', '법인등록번호'],
+  ['business_type', '사업자 유형'], ['industry', '업종'], ['size', '기업 규모'],
   ['products', '주요 생산 제품 (쉼표 구분)'], ['key_customers', '주요 거래처'],
   ['export_countries', '수출 국가'], ['import_countries', '수입 국가'],
   ['raw_materials', '주요 원자재'], ['export_import_ratio', '수출입 비중'],
@@ -116,6 +117,22 @@ export default function Settings() {
       {tab === 'company' && company && (
         <Card className="p-5">
           <form onSubmit={saveCompany} className="grid md:grid-cols-2 gap-4">
+            {company.verification_status && (
+              <div className={`md:col-span-2 mb-3 rounded-lg px-4 py-3 text-sm border ${
+                company.verification_status === 'approved'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : company.verification_status === 'rejected'
+                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                    : 'bg-amber-50 border-amber-200 text-amber-700'
+              }`}>
+                {company.verification_status === 'approved'
+                  ? '사업자 인증 완료 — 모든 기능을 이용할 수 있습니다.'
+                  : company.verification_status === 'rejected'
+                    ? '사업자 인증이 거절되었습니다. 사업자등록번호를 확인하고 수정하면 다시 검증됩니다.'
+                    : '사업자 인증 확인 중입니다. 확인이 완료될 때까지 데이터 메뉴 이용이 제한됩니다.'}
+                {company.verification_note && <span className="block text-xs mt-1 opacity-80">{company.verification_note}</span>}
+              </div>
+            )}
             {FIELDS.map(([k, label]) => (
               <label key={k} className={`text-xs text-slate-500 ${TEXTAREA.has(k) ? 'md:col-span-2' : ''}`}>
                 {label}

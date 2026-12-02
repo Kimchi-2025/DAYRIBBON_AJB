@@ -23,6 +23,17 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 
+# 테스트에서는 국세청 검증을 자동 승인으로 대체 — 실제 검증 로직(체크섬·차단)은
+# test_business_verification.py에서 단위 검증한다.
+import app.routers.company as _company_module  # noqa: E402
+
+
+def _fake_verify(_bno):
+    return {"status": "approved", "note": "테스트 자동 승인", "verified": True}
+
+
+_company_module.verify_business_number = _fake_verify
+
 
 @pytest.fixture(scope="session")
 def client():

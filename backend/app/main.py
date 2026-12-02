@@ -3,7 +3,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import (
@@ -189,12 +189,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.auth_router, company.company_router, dashboard.router,
-          financial.router, news.router, finance.router, finance_news.router, finance_market.router, analysis.router,
+# 로그인·기업 설정은 승인 전에도 접근 허용 — 사업자번호 수정·상태 확인이 필요하기 때문
+for r in (auth.auth_router, company.company_router):
+    app.include_router(r)
+
+# 데이터 메뉴는 사업자 인증(가입 승인) 완료 기업만 — 미승인 시 403
+from .deps import require_approved_company
+
+for r in (dashboard.router, financial.router, news.router, finance.router,
+          finance_news.router, finance_market.router, analysis.router,
           simulation.router, alerts.router, decisions.router,
           reports.router, audit.router, collection.router, kpi.router,
           ops.router):
-    app.include_router(r)
+    app.include_router(r, dependencies=[Depends(require_approved_company)])
 
 # 데모 전용 라우터 — DEMO_EVENTS_ENABLED=1 일 때만 노출 (실데이터 오염 방지)
 if DEMO_EVENTS_ENABLED:

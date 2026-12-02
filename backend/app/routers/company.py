@@ -13,6 +13,10 @@ from ..schemas import (
     UserUpdate,
 )
 from ..security import generate_token, hash_token
+from ..services.business_verification import (
+    apply_verification, normalize_business_number, valid_business_checksum,
+    verify_business_number,
+)
 from ..utils import fmt_krw
 
 company_router = APIRouter(prefix="/api", tags=["company"])
@@ -33,6 +37,10 @@ def company_dict(c: Company) -> dict:
         "fx_settlement_ratio": c.fx_settlement_ratio,
         "interest_areas": c.interest_areas, "risk_concerns": c.risk_concerns,
         "allow_external_ai": c.allow_external_ai,
+        "business_number": c.business_number,
+        "corporate_number": c.corporate_number,
+        "verification_status": c.verification_status,
+        "verification_note": c.verification_note,
         "annual_revenue_fmt": fmt_krw(c.annual_revenue),
         "annual_raw_material_cost_fmt": fmt_krw(c.annual_raw_material_cost),
     }
@@ -66,7 +74,16 @@ def create_company(body: CompanyCreate, user: User = Depends(get_current_user),
 
     데모 데이터는 일절 생성하지 않는다. 신규 기업은 빈 상태에서 시작한다.
     """
-    c = Company(**body.model_dump())
+    data = body.model_dump()
+    # 사업자등록번호 정규화 후 검증 — 체크섬 불합격이면 등록 자체를 거절
+    data["business_number"] = normalize_business_number(data.get("business_number", ""))
+    data["corporate_number"] = normalize_business_number(data.get("corporate_number", ""))
+    # 형식(체크섬) 검증은 외부 조회와 무관하게 항상 수행 — 가짜 번호는 등록 자체 거절
+    if not valid_business_checksum(data["business_number"]):
+        raise HTTPException(400, "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리의 실제 번호인지 확인해 주세요.")
+    result = verify_business_number(data["business_number"])
+    c = Company(**data)
+    apply_verification(c, result)
     db.add(c)
     db.flush()
     m = Membership(user_id=user.id, company_id=c.id, role="OWNER")
@@ -121,8 +138,17 @@ def update_company(body: CompanyUpdate, user: User = Depends(require_write),
     if not c:
         raise HTTPException(404, "소속 기업이 없습니다.")
     data = body.model_dump(exclude_unset=True)
+    if "business_number" in data or "corporate_number" in data:
+        data["business_number"] = normalize_business_number(data.get("business_number") or c.business_number)
+        data["corporate_number"] = normalize_business_number(data.get("corporate_number") or c.corporate_number)
     for k, v in data.items():
         setattr(c, k, v)
+    # 사업자등록번호가 바뀌면 재검증 — 정상 확인 시 승인 상태 갱신
+    if "business_number" in data:
+        if not valid_business_checksum(c.business_number):
+            raise HTTPException(400, "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리의 실제 번호인지 확인해 주세요.")
+        result = verify_business_number(c.business_number)
+        apply_verification(c, result)
     audit(db, user, "COMPANY_UPDATE", "company", c.id, f"수정 항목: {', '.join(data.keys())}")
     db.commit()
     # 프로필 변경 → 자동 재분석 트리거 (지시서 §18). 사용자 직접 변경이므로 강제 실행.

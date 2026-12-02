@@ -461,3 +461,9 @@
 ### 남은 작업 (본인 담당)
 - Gemini 429 백오프·분석 쿨다운·백그라운드 분석 전환 검토 (각각 별도 승인 필요)
 - ECOS 등 타 수집기 연동은 팀원 담당 — 중복 개발 금지
+
+## 2026-12-04 — 사업자 인증 + 이용 안내 (로컬, 미push)
+- companies 테이블: business_number/corporate_number/verification_status/verification_note/verified_at 추가 (a5c1d2e3f407)
+- 사업자등록번호 체크섬 검증 + 국세청 상태조회 API 연동 — NTS_API_KEY 필요(.env.example 문서화)
+- 승인 전 사용 제한: require_approved_company로 데이터 라우터 일괄 차단
+- 이용 안내 메뉴·매뉴얼 페이지 추가 — 메뉴별 사용법·이용 흐름·FAQ

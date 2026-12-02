@@ -36,6 +36,13 @@ class Company(Base):
     risk_concerns: Mapped[str] = mapped_column(Text, default="")
     # 기업별 외부 AI(LLM) 전송 승인 — 미승인 시 실데이터를 외부 LLM에 보내지 않음
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 사업자 인증 — 사업자등록번호는 기업 등록 시 필수, 법인등록번호는 법인만 선택 입력
+    business_number: Mapped[str] = mapped_column(String(20), default="")
+    corporate_number: Mapped[str] = mapped_column(String(20), default="")
+    # 가입 승인 상태 — approved(정상 사업자 확인) / pending(확인 대기) / rejected(확인 실패)
+    verification_status: Mapped[str] = mapped_column(String(20), default="pending")
+    verification_note: Mapped[str] = mapped_column(String(300), default="")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     users = relationship("User", back_populates="company")
