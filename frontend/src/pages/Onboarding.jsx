@@ -7,6 +7,8 @@ import { ErrorBox } from '../components/ui'
 const FIELDS = [
   ['name', '기업명 *', 'text'],
   ['business_number', '사업자등록번호 * (숫자 10자리)', 'text'],
+  ['representative_name', '대표자명 * (사업자등록증의 대표자 이름)', 'text'],
+  ['opening_date', '개업일자 * (사업자등록증의 개업연월일)', 'date'],
   ['corporate_number', '법인등록번호 (법인만, 숫자 13자리)', 'text'],
   ['business_type', '사업자 유형', 'select'],
   ['industry', '업종', 'text'],
@@ -115,7 +117,7 @@ export default function Onboarding() {
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200">
           <h2 className="text-sm font-bold text-slate-800 mb-1">새 기업 등록</h2>
-          <p className="text-xs text-slate-400 mb-4">기업명과 사업자등록번호는 필수입니다. 등록 시 사업자 상태를 확인하며, 확인 전에는 데이터 메뉴 이용이 제한됩니다. 나머지 정보는 설정에서 언제든 입력할 수 있습니다.</p>
+          <p className="text-xs text-slate-400 mb-4">기업명·사업자등록번호·대표자명·개업일자는 필수입니다. 국세청에 등록된 정보와 일치하는지 확인하며, 확인 전에는 데이터 메뉴 이용이 제한됩니다. 이 확인은 등록 정보의 일치 여부를 보는 것으로 대표자 본인 인증이 아니며, 대표자명은 인증 목적 외에 사용하지 않습니다.</p>
           <form onSubmit={registerCompany} className="grid md:grid-cols-2 gap-3">
             {FIELDS.map(([k, label, type]) => (
               <label key={k} className={`text-xs text-slate-500 ${k === 'name' ? 'md:col-span-2' : ''}`}>
@@ -128,7 +130,7 @@ export default function Onboarding() {
                     <option value="sole_proprietor">개인사업자</option>
                   </select>
                 ) : (
-                  <input required={k === 'name' || k === 'business_number'} value={form[k] || ''}
+                  <input required={['name', 'business_number', 'representative_name', 'opening_date'].includes(k)} type={type === 'date' ? 'date' : 'text'} value={form[k] || ''}
                     onChange={e => setForm({ ...form, [k]: e.target.value })}
                     className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
                 )}

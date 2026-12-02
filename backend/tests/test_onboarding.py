@@ -35,7 +35,7 @@ def test_company_create_assigns_owner(client):
     r = _signup(client, "owner2@test.dev")
     h = _headers(r.json()["token"])
     r = client.post("/api/companies", headers=h,
-                    json={"business_number": "1234567896", "name": "테스트제조"})
+                    json={"business_number": "8800000018", "representative_name": "테스트", "opening_date": "20200101", "name": "테스트제조"})
     assert r.status_code == 200
     assert r.json()["role"] == "OWNER"
     cid = r.json()["company"]["id"]
@@ -53,7 +53,7 @@ def test_company_business_type(client):
     r = _signup(client, "biztype@test.dev")
     h = _headers(r.json()["token"])
     # 미지정 시 법인사업자 기본값
-    r = client.post("/api/companies", headers=h, json={"business_number": "1234567896", "name": "기본기업"})
+    r = client.post("/api/companies", headers=h, json={"business_number": "8800000027", "representative_name": "테스트", "opening_date": "20200101", "name": "기본기업"})
     assert r.json()["company"]["business_type"] == "corporation"
     # 개인사업자로 변경
     r = client.put("/api/company", headers=h, json={"business_type": "sole_proprietor"})
@@ -68,7 +68,7 @@ def test_company_business_type(client):
 def test_new_company_has_no_demo_data(client):
     r = _signup(client, "fresh@test.dev")
     h = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h, json={"business_number": "1234567896", "name": "빈기업"})
+    client.post("/api/companies", headers=h, json={"business_number": "8800000037", "representative_name": "테스트", "opening_date": "20200101", "name": "빈기업"})
     dash = client.get("/api/dashboard", headers=h)
     assert dash.status_code == 200
     assert dash.json().get("has_data") in (False, None) or "kpis" in str(dash.json())
@@ -81,7 +81,7 @@ def test_invite_flow(client):
     # 기업 생성
     r = _signup(client, "invowner@test.dev")
     h_owner = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h_owner, json={"business_number": "1234567896", "name": "초대기업"})
+    client.post("/api/companies", headers=h_owner, json={"business_number": "8800000046", "representative_name": "테스트", "opening_date": "20200101", "name": "초대기업"})
 
     # 초대 생성 (MEMBER)
     r = client.post("/api/invites", headers=h_owner,
@@ -113,7 +113,7 @@ def test_invite_flow(client):
 def test_invite_wrong_email_rejected(client):
     r = _signup(client, "o3@test.dev")
     h = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h, json={"business_number": "1234567896", "name": "기업3"})
+    client.post("/api/companies", headers=h, json={"business_number": "8800000056", "representative_name": "테스트", "opening_date": "20200101", "name": "기업3"})
     tok = client.post("/api/invites", headers=h,
                       json={"email": "a@test.dev", "role": "VIEWER"}).json()["invite_token"]
     r2 = _signup(client, "b@test.dev")  # 다른 이메일 계정
@@ -125,7 +125,7 @@ def test_invite_wrong_email_rejected(client):
 def test_invite_cancel(client):
     r = _signup(client, "o4@test.dev")
     h = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h, json={"business_number": "1234567896", "name": "기업4"})
+    client.post("/api/companies", headers=h, json={"business_number": "8800000065", "representative_name": "테스트", "opening_date": "20200101", "name": "기업4"})
     inv = client.post("/api/invites", headers=h,
                       json={"email": "c@test.dev", "role": "MEMBER"}).json()
     r = client.post(f"/api/invites/{inv['invite']['id']}/cancel", headers=h)
@@ -141,7 +141,7 @@ def test_admin_cannot_grant_owner(client):
     # OWNER 생성 → ADMIN 초대 → ADMIN이 OWNER 부여 시도 → 403
     r = _signup(client, "o5@test.dev")
     h_owner = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h_owner, json={"business_number": "1234567896", "name": "기업5"})
+    client.post("/api/companies", headers=h_owner, json={"business_number": "8800000075", "representative_name": "테스트", "opening_date": "20200101", "name": "기업5"})
     tok = client.post("/api/invites", headers=h_owner,
                       json={"email": "adm@test.dev", "role": "ADMIN"}).json()["invite_token"]
     r2 = _signup(client, "adm@test.dev")
@@ -166,13 +166,13 @@ def test_cross_company_isolation(client):
     # 기업A 생성, 기업B 사용자가 기업A의 사용자 목록 접근 시도
     r = _signup(client, "a1@test.dev")
     h_a = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h_a, json={"business_number": "1234567896", "name": "기업A"})
+    client.post("/api/companies", headers=h_a, json={"business_number": "8800000084", "representative_name": "테스트", "opening_date": "20200101", "name": "기업A"})
     client.post("/api/financial/monthly", headers=h_a,
                 json={"month": "2026-01", "revenue": 999, "operating_profit": 1})
 
     r2 = _signup(client, "b1@test.dev")
     h_b = _headers(r2.json()["token"])
-    client.post("/api/companies", headers=h_b, json={"business_number": "1234567896", "name": "기업B"})
+    client.post("/api/companies", headers=h_b, json={"business_number": "8800000094", "representative_name": "테스트", "opening_date": "20200101", "name": "기업B"})
     rows = client.get("/api/financial/monthly", headers=h_b).json()
     assert all(m["month"] != "2026-01" for m in rows)
 
@@ -180,7 +180,7 @@ def test_cross_company_isolation(client):
 def test_deactivate_user(client):
     r = _signup(client, "o6@test.dev")
     h = _headers(r.json()["token"])
-    client.post("/api/companies", headers=h, json={"business_number": "1234567896", "name": "기업6"})
+    client.post("/api/companies", headers=h, json={"business_number": "8800000105", "representative_name": "테스트", "opening_date": "20200101", "name": "기업6"})
     tok = client.post("/api/invites", headers=h,
                       json={"email": "off@test.dev", "role": "MEMBER"}).json()["invite_token"]
     r2 = _signup(client, "off@test.dev")

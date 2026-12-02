@@ -43,6 +43,13 @@ class Company(Base):
     verification_status: Mapped[str] = mapped_column(String(20), default="pending")
     verification_note: Mapped[str] = mapped_column(String(300), default="")
     verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 진위확인 입력 정보 — 대표자명은 인증 목적 최소 수집 개인정보(마스킹 없이 필요 범위만 보관)
+    representative_name: Mapped[str] = mapped_column(String(50), default="")
+    opening_date: Mapped[str] = mapped_column(String(8), default="")  # yyyymmdd
+    # 인증 경로 구분 — nts_validated(국세청 진위확인 통과) / legacy_granted(도입 이전 기존 기업)
+    verification_method: Mapped[str] = mapped_column(String(20), default="")
+    # 반복 인증 요청 제한용 — 마지막 검증 시도 시각
+    last_verification_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     users = relationship("User", back_populates="company")

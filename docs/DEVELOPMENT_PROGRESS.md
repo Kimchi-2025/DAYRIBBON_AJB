@@ -467,3 +467,16 @@
 - 사업자등록번호 체크섬 검증 + 국세청 상태조회 API 연동 — NTS_API_KEY 필요(.env.example 문서화)
 - 승인 전 사용 제한: require_approved_company로 데이터 라우터 일괄 차단
 - 이용 안내 메뉴·매뉴얼 페이지 추가 — 메뉴별 사용법·이용 흐름·FAQ
+
+## 2026-12-02 — 사업자 진위확인 강화 (로컬, final-pj 전용)
+- services/business_verification.py 전면 강화: validate(진위확인) + status(상태조회) 2단 검증, serviceKey 이중 인코딩 방지(unquote 처리)
+- companies 컬럼 4개 추가(b7e2f4a1c509), 기존 기업 legacy_granted 구분 — 승인 상태 보존
+- 중복 등록 차단·재인증 제한·정보 수정 시 자동 재검증·수동 재인증 엔드포인트(POST /api/company/reverify)
+- 테스트: 신규 12건 추가(모의 API) — 기존 테스트 전부 유지
+- 실제 API 연결 검증은 NTS_API_KEY 확인 후 수행 — 키가 USB .env에 없어 보류 중
+
+## 국세청 실제 API 연결 검증 결과 (2026-12-02, 로컬 실연동)
+- 상태조회 API: 연결 성공 — 인증키 정상 인식, 미등록 번호는 빈 상태 반환(정상)
+- 진위확인 API: 연결 성공 — 불일치 정보에 valid=불일치 + "확인할 수 없습니다" 응답 확인
+- 종합 흐름: 불일치 정보 rejected / 체크섬 오류 API 호출 없이 rejected / 타임아웃 시뮬레이션 pending(자동 승인·거절 아님) 확인
+- 한계: 실제 사업자정보 사용 허가가 없어 approved(정상 승인) 경로는 실연동 미검증 — 모의 테스트로만 검증. 실제 승인 경로는 첫 실사용 가입 시 확인 필요

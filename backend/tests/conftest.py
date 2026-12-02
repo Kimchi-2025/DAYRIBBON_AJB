@@ -28,11 +28,11 @@ from app.main import app  # noqa: E402
 import app.routers.company as _company_module  # noqa: E402
 
 
-def _fake_verify(_bno):
+def _fake_verify(_bno, _rep="", _date=""):
     return {"status": "approved", "note": "테스트 자동 승인", "verified": True}
 
 
-_company_module.verify_business_number = _fake_verify
+_company_module.verify_business = _fake_verify
 
 
 @pytest.fixture(scope="session")

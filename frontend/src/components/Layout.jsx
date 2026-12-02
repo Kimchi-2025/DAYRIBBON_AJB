@@ -106,7 +106,7 @@ export default function Layout() {
                   <p className="text-sm text-slate-500 mt-2 leading-relaxed">
                     {verifyStatus === 'rejected'
                       ? '등록하신 사업자등록번호를 확인할 수 없습니다. 기업 설정에서 번호를 수정하면 다시 검증됩니다.'
-                      : '등록하신 사업자등록번호의 실제 사업자 상태를 확인하고 있습니다. 확인이 완료되면 모든 메뉴를 이용하실 수 있습니다.'}
+                      : '국세청에 등록된 사업자 정보와 일치하는지 확인하고 있습니다. 신규 사업자는 국세청 반영까지 1~2일 걸릴 수 있습니다. 확인이 완료되면 모든 메뉴를 이용하실 수 있습니다.'}
                   </p>
                   <div className="mt-5 flex gap-2 justify-center">
                     <NavLink to="/app/settings" className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700">기업 설정으로 이동</NavLink>

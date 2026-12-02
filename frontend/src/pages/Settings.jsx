@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading, SectionTitle } from '../components/ui'
 
 const FIELDS = [
-  ['name', '기업명'], ['business_number', '사업자등록번호 (수정 시 재검증)'], ['corporate_number', '법인등록번호'],
+  ['name', '기업명'], ['business_number', '사업자등록번호 (수정 시 재검증)'], ['representative_name', '대표자명'], ['opening_date', '개업일자 (yyyymmdd)'], ['corporate_number', '법인등록번호'],
   ['business_type', '사업자 유형'], ['industry', '업종'], ['size', '기업 규모'],
   ['products', '주요 생산 제품 (쉼표 구분)'], ['key_customers', '주요 거래처'],
   ['export_countries', '수출 국가'], ['import_countries', '수입 국가'],
@@ -32,6 +32,7 @@ export default function Settings() {
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [loading, setLoading] = useState(true)
+  const [verifying, setVerifying] = useState(false)
 
   const load = () => {
     setLoading(true)
@@ -53,6 +54,18 @@ export default function Settings() {
       setMsg('기업 정보가 저장되었습니다. 이후 분석·뉴스 선별·위험 계산에 반영됩니다.')
       load()
     } catch (err) { setError(err.message) }
+  }
+
+  const reverify = async () => {
+    setVerifying(true); setError(''); setMsg('')
+    try {
+      const c = await api('/api/company/reverify', { method: 'POST' })
+      setCompany(c)
+      if (c.verification_status === 'approved') setMsg('사업자 인증이 완료되었습니다.')
+      else if (c.verification_status === 'rejected') setError('인증이 거절되었습니다: ' + (c.verification_note || ''))
+      else setMsg('아직 확인이 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.')
+    } catch (err) { setError(err.message) }
+    finally { setVerifying(false) }
   }
 
   const changeRole = async (uid, role) => {
@@ -131,6 +144,15 @@ export default function Settings() {
                     ? '사업자 인증이 거절되었습니다. 사업자등록번호를 확인하고 수정하면 다시 검증됩니다.'
                     : '사업자 인증 확인 중입니다. 확인이 완료될 때까지 데이터 메뉴 이용이 제한됩니다.'}
                 {company.verification_note && <span className="block text-xs mt-1 opacity-80">{company.verification_note}</span>}
+                {company.verification_method === 'legacy_granted' && (
+                  <span className="block text-xs mt-1 opacity-70">인증 도입 이전에 등록된 기업입니다. 재인증하면 국세청 진위확인으로 전환됩니다.</span>
+                )}
+                {company.verification_status !== 'approved' && (
+                  <button type="button" onClick={reverify} disabled={verifying}
+                    className="mt-2 bg-white border border-current rounded-lg px-3 py-1.5 text-xs font-medium hover:opacity-80 disabled:opacity-50">
+                    {verifying ? '국세청 확인 중…' : '지금 다시 인증하기'}
+                  </button>
+                )}
               </div>
             )}
             {FIELDS.map(([k, label]) => (

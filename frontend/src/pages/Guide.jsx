@@ -141,7 +141,7 @@ export default function Guide() {
         <div className="mt-2 space-y-3 text-sm">
           <div>
             <div className="font-medium text-slate-800">사업자 인증이 확인 중이라고 나옵니다.</div>
-            <div className="text-slate-600 mt-0.5">등록하신 사업자등록번호의 실제 사업자 상태를 확인하는 중입니다. 확인이 완료되면 모든 메뉴를 이용할 수 있습니다. 번호를 잘못 입력했다면 기업 설정에서 수정하면 다시 검증됩니다.</div>
+            <div className="text-slate-600 mt-0.5">사업자등록번호·대표자명·개업일자가 국세청 등록 정보와 일치하는지 확인하는 중입니다. 신규 사업자는 국세청 반영까지 1~2일 걸릴 수 있습니다. 정보를 잘못 입력했다면 기업 설정에서 수정하거나, 설정의 "다시 인증하기"로 재시도할 수 있습니다. 이 확인은 등록 정보의 일치 여부를 보는 것으로 대표자 본인 인증은 아닙니다.</div>
           </div>
           <div>
             <div className="font-medium text-slate-800">분석이 비어 있거나 "규칙 기반"이라고 나옵니다.</div>

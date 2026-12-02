@@ -167,7 +167,7 @@ def test_dashboard_and_analysis_refresh_after_internal_data_changes(client, owne
     })
     assert account.status_code == 200
     headers = {"Authorization": f"Bearer {account.json()['token']}"}
-    assert client.post("/api/companies", headers=headers, json={"business_number": "1234567896", "name": "갱신 검증 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=headers, json={"business_number": "8800000115", "representative_name": "테스트", "opening_date": "20200101", "name": "갱신 검증 기업"}).status_code == 200
     prior, month = month_range(2)
     base = "/api/financial"
 

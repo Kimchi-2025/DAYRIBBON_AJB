@@ -1,0 +1,18 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: E:\송성근(심화)\dayribbon\dayribbon\backend
+plugins: anyio-4.16.0
+collected 22 items / 19 deselected / 3 selected
+
+tests\test_business_verification.py .F
+
+================================== FAILURES ===================================
+_____________________ test_reverify_endpoint_rate_limited _____________________
+tests\test_business_verification.py:193: in test_reverify_endpoint_rate_limited
+    assert r1.status_code == 200
+E   assert 400 == 200
+E    +  where 400 = <Response [400 Bad Request]>.status_code
+=========================== short test summary info ===========================
+FAILED tests/test_business_verification.py::test_reverify_endpoint_rate_limited
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+================= 1 failed, 1 passed, 19 deselected in 2.92s ==================
