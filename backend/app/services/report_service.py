@@ -186,8 +186,16 @@ def render_pdf(content: dict, report_id: int) -> str:
     else:
         pdf.set_font("helvetica", "", 10)
 
-    def w(t):
-        pdf.write(5, t)
+    # write()는 커서가 마지막 줄 끝에 머물러 연속 호출 시 텍스트가 겹치므로
+    # multi_cell(줄바꿈·커서 다음 줄 이동) 기반으로 출력한다.
+    def w(t, h=5):
+        # new_x=LMARGIN·new_y=NEXT — 출력 후 커서를 다음 줄 왼쪽으로 이동
+        # (기본값은 셀 오른쪽 끝이라 연속 출력이 겹침)
+        pdf.multi_cell(0, h, str(t), new_x="LMARGIN", new_y="NEXT")
+
+    def heading(t):
+        pdf.ln(1)
+        w(t, 6)
 
     w(f"[데모] {content['company']['name']} 월간 경영 보고서")
     pdf.ln(2)
@@ -196,39 +204,40 @@ def render_pdf(content: dict, report_id: int) -> str:
     w(content["disclaimer"])
     pdf.ln(8)
 
-    w("■ 경영 요약 KPI")
-    pdf.ln(2)
+    heading("■ 경영 요약 KPI")
     k = content["kpi_summary"]
-    w(f"- 매출: {fmt_krw(k['revenue'] or 0)} | 영업이익: {fmt_krw(k['operating_profit'] or 0)} | 영업이익률: {k['op_margin']}%")
-    w(f"- 매출 전년동기: {k['revenue_yoy']}% | 영업이익률 전년동월: {k['op_margin_yoy']}%p | 환율: {k['fx_latest']}")
+    def kv(v, suffix=""):
+        return f"{v}{suffix}" if v is not None else "-"
+
+    w(f"- 매출: {fmt_krw(k['revenue'] or 0)} | 영업이익: {fmt_krw(k['operating_profit'] or 0)} | 영업이익률: {kv(k['op_margin'], '%')}")
+    w(f"- 매출 전년동기: {kv(k['revenue_yoy'], '%')} | 영업이익률 전년동월: {kv(k['op_margin_yoy'], '%p')} | 환율: {k['fx_latest'] or '-'}")
     pdf.ln(4)
 
     m = content["monthly_financial"]
-    w(f"■ {m['month']} 월별 재무 (전월 대비 매출 {m['revenue_mom_pct']}%, 영업이익 {m['op_mom_pct']}%)")
-    pdf.ln(2)
+
+    def pct(v):
+        return f"{v}%" if v is not None else "-"
+
+    heading(f"■ {m['month']} 월별 재무 (전월 대비 매출 {pct(m['revenue_mom_pct'])}, 영업이익 {pct(m['op_mom_pct'])})")
     w(f"- 매출 {fmt_krw(m['revenue'] or 0)} / 영업이익 {fmt_krw(m['operating_profit'] or 0)}")
     w(f"- 원자재비 {fmt_krw(m['raw_material_cost'] or 0)} / 인건비 {fmt_krw(m['labor_cost'] or 0)}")
     pdf.ln(4)
 
-    w("■ 시장 환경")
-    pdf.ln(2)
+    heading("■ 시장 환경")
     w(f"- 환율 전월 대비: {content['market']['fx_mom_pct']}% | 부정적 뉴스 {content['market']['negative_news']}건")
     pdf.ln(4)
 
-    w("■ 주요 뉴스")
-    pdf.ln(2)
+    heading("■ 주요 뉴스")
     for n in content["top_news"]:
         w(f"- [{n['category']}/{n['sentiment']}] {n['title']} ({n['source']}, {n['published_at'][:10]})")
     pdf.ln(4)
 
-    w("■ 분석 결과 (규칙 기반 데모 분석)")
-    pdf.ln(2)
+    heading("■ 분석 결과 (분석 엔진 표기)")
     for a in content["analyses"]:
-        w(f"- [{a['type']}] {a['title']}: {a['summary'][:120]}")
+        w(f"- [{a['type']}] {a['title']} ({a.get('engine', '')}): {a['summary'][:120]}")
     pdf.ln(4)
 
-    w("■ 위험 알림 현황")
-    pdf.ln(2)
+    heading("■ 위험 알림 현황")
     if content["alerts"]:
         for a in content["alerts"]:
             w(f"- [{a['severity']}] {a['title']} ({a['status']})")
@@ -236,8 +245,7 @@ def render_pdf(content: dict, report_id: int) -> str:
         w("- 없음")
     pdf.ln(4)
 
-    w("■ 관리자 의사결정 및 후속 조치")
-    pdf.ln(2)
+    heading("■ 관리자 의사결정 및 후속 조치")
     for d in content["decisions"][:5]:
         w(f"- {d['title']} → {d['status']} {d['decision']}")
     for f in content["followups"][:5]:
