@@ -201,8 +201,9 @@ export default function InternalData() {
     setRows(null)
     setUploads(null)
     setLoadErrors(previous => ({ ...previous, table: '' }))
-    if (tab === 'history' || (tab === 'data' && month)) {
+    if (tab === 'history' || tab === 'all' || (tab === 'data' && month)) {
       const path = tab === 'history' ? '/api/financial/uploads'
+        : tab === 'all' ? route
         : route + '?month=' + encodeURIComponent(month)
       api(path)
         .then(data => {
@@ -366,7 +367,7 @@ export default function InternalData() {
             : (loadErrors.summary ? '조회 실패' : '조회 중')
           return (
             <button key={key} type="button" aria-pressed={tab === 'data' && key === kind} disabled={Boolean(busy)}
-              onClick={() => changeView('data', key)}
+              onClick={() => changeView(tab === 'all' ? 'all' : 'data', key)}
               className={'min-w-0 rounded-xl border p-3 text-left shadow-sm hover:border-brand-400 sm:p-4 '
                 + (key === kind ? 'border-brand-300 bg-brand-50' : 'border-slate-200 bg-white')}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -383,7 +384,7 @@ export default function InternalData() {
       </div>
 
       <nav aria-label="내부 데이터 관리" className="flex flex-wrap gap-1 border-b border-slate-200">
-        {[['data', '등록 데이터'], ...(canWrite ? [['upload', '파일 업로드']] : []), ['history', '업로드 이력']].map(([key, label]) => (
+        {[['data', '등록 데이터'], ...(canWrite ? [['upload', '파일 업로드']] : []), ['history', '업로드 이력'], ['all', '전체 보기']].map(([key, label]) => (
           <button key={key} type="button" disabled={Boolean(busy)} aria-current={tab === key ? 'page' : undefined}
             onClick={() => changeView(key)}
             className={'whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium '
@@ -507,6 +508,41 @@ export default function InternalData() {
           </Card>
           {preview && <UploadPreview preview={preview} />}
         </>
+      )}
+
+      {tab === 'all' && (
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between gap-2 p-4 sm:px-5">
+            <h2 className="text-sm font-semibold text-slate-800">{config.label} 전체 보기</h2>
+            <span className="text-xs text-slate-500">전체 기간 · 조회 전용</span>
+          </div>
+          {rows === null ? (!loadErrors.table && <Loading />) : rows.length === 0 ? (
+            <EmptyState title="등록된 데이터가 없습니다" desc={canWrite ? '직접 입력하거나 Excel·CSV 파일을 업로드하세요.' : undefined} />
+          ) : (
+            <>
+              <DataTable columns={['기준 월', ...config.fields.map(([, label]) => label),
+                ...((kind === 'financial_monthly' || kind === 'product_monthly') ? ['수익률'] : []),
+                '마지막 등록', '등록 방식']}>
+                {rows.map(row => (
+                  <tr key={row.id} className="hover:bg-slate-50">
+                    <td className={CELL + ' font-medium text-slate-900'}>{row.month}</td>
+                    {config.fields.map(([field]) => (
+                      <td key={field} className={CELL} title={displayValue(kind, field, row[field], true)}>{displayValue(kind, field, row[field])}</td>
+                    ))}
+                    {(kind === 'financial_monthly' || kind === 'product_monthly') && (
+                      <td className={CELL}>{row.revenue ? fmtNum(100 * (kind === 'financial_monthly' ? row.operating_profit : row.revenue - row.cost) / row.revenue) + '%' : '—'}</td>
+                    )}
+                    <td className={CELL + ' text-xs text-slate-600'}>{row.registered_at ? KST.format(new Date(row.registered_at)) : '—'}</td>
+                    <td className={CELL + ' text-xs text-slate-600'}>{METHODS[row.registration_method] || '기록 없음'}</td>
+                  </tr>
+                ))}
+              </DataTable>
+              <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                전체 기간의 데이터를 최신 월 순으로 표시합니다. 수정·삭제는 등록 데이터 탭에서 해당 월을 선택해 진행하세요.
+              </p>
+            </>
+          )}
+        </Card>
       )}
 
       {tab === 'history' && (
