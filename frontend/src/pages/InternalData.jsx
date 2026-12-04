@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, fmtNum, fmtWon, uploadFinancialFile } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle } from '../components/ui'
@@ -444,11 +445,20 @@ function UploadPreview({ preview, busy, onDownloadErrors }) {
 }
 
 export default function InternalData() {
+  const [params] = useSearchParams()
+  const requestedMonth = params.get('month')
+  const requestedTab = params.get('tab')
+  const initialMonth = /^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : null
+  const initialTab = ['changes', 'closing'].includes(requestedTab) ? requestedTab : 'data'
+  return <InternalDataView key={initialMonth + '/' + initialTab} initialMonth={initialMonth} initialTab={initialTab} />
+}
+
+function InternalDataView({ initialMonth, initialTab }) {
   const { user } = useAuth()
   const canWrite = ['OWNER', 'ADMIN', 'MEMBER'].includes(user?.role)
-  const [month, setMonth] = useState(() => KST_MONTH.format(new Date()))
+  const [month, setMonth] = useState(() => initialMonth ?? KST_MONTH.format(new Date()))
   const [kind, setKind] = useState('financial_monthly')
-  const [tab, setTab] = useState('data')
+  const [tab, setTab] = useState(initialTab)
   const showData = tab === 'data'
   const showHistory = tab === 'history' || tab === 'changes'
   const showRegistration = showData || tab === 'upload' || showHistory

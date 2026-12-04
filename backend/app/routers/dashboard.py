@@ -10,6 +10,7 @@ from ..models import (
 )
 from ..services.analysis_engine import compute_kpis
 from ..utils import company_or_common, fmt_krw, month_range
+from .financial_workspace import monthly_close_state
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -18,6 +19,14 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     cid = user.company_id
     kpis = compute_kpis(db, cid)
+    financial_close = None
+    if cid is not None and kpis.get("has_data"):
+        close = monthly_close_state(db, user, kpis["month"])
+        financial_close = {
+            "status": close["status"],
+            "last_registered_at": close["last_financial_registration_at"],
+            "last_confirmed_at": close["last_confirmation"]["at"] if close["last_confirmation"] else None,
+        }
     months = month_range(12)
 
     # 월별 재무 (12개월)
@@ -100,6 +109,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
             "operating_profit_fmt": fmt_krw(kpis.get("operating_profit", 0)),
         },
         "has_data": kpis.get("has_data", False),
+        "financial_close": financial_close,
         "monthly": monthly,
         "cost_mix": cost_mix,
         "product_margin": kpis.get("product_margin", []),

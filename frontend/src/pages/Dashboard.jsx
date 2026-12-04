@@ -5,9 +5,11 @@ import {
   Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { api, fmtDate, fmtNum, fmtWon, pct } from '../api'
-import { useAuth } from '../auth'
 import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle, SentimentBadge, SeverityBadge, Stat } from '../components/ui'
 
+import { CloseStatusBadge } from './FinancialWorkspace'
+
+const SEOUL_TIME = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' })
 const PIE_COLORS = ['#5b72f2', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6']
 
 function KpiDelta({ v, suffix = '%' }) {
@@ -21,7 +23,6 @@ function KpiDelta({ v, suffix = '%' }) {
 }
 
 export default function Dashboard() {
-  const { user } = useAuth()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -38,6 +39,8 @@ export default function Dashboard() {
   if (!data?.has_data) return <EmptyState title="등록된 재무 데이터가 없습니다" desc="내부 데이터 관리 메뉴에서 Excel/CSV를 업로드하세요." />
 
   const k = data.kpis
+  const close = data.financial_close
+  const recordsPath = '/app/data?' + new URLSearchParams({ month: k.month })
   const monthly = data.monthly.map(m => ({
     ...m,
     revenue_eok: +(m.revenue / 1e8).toFixed(1),
@@ -65,13 +68,40 @@ export default function Dashboard() {
 
       {/* KPI 스트립 */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        <Stat label="매출" value={fmtWon(k.revenue)} sub={<KpiDelta v={k.revenue_mom} />} />
+        <Stat label="매출" value={fmtWon(k.revenue)} sub={
+          <>
+            <KpiDelta v={k.revenue_mom} />
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-medium text-brand-700">
+              <Link to={recordsPath} className="underline underline-offset-2">등록 실적</Link>
+              <Link to={recordsPath + '&tab=changes'} className="underline underline-offset-2">변경 이력</Link>
+            </div>
+          </>
+        } />
         <Stat label="영업이익" value={fmtWon(k.operating_profit)} sub={<KpiDelta v={k.op_mom} />} />
         <Stat label="영업이익률" value={`${k.op_margin}%`} sub={`전년동월 ${k.op_margin_yoy !== null ? pct(k.op_margin_yoy).replace('%','%p') : '-'}`} />
         <Stat label="매출 성장률(YoY)" value={pct(k.revenue_yoy)} tone={k.revenue_yoy < 0 ? 'red' : 'green'} />
         <Stat label="환율(USD/KRW)" value={fmtNum(k.fx_avg_rate, 0)} sub={`전월 ${pct(k.fx_mom_pct_series)}`} tone={k.fx_mom_pct_series > 0 ? 'amber' : 'slate'} />
         <Stat label="미확인 위험 알림" value={data.unread_alerts} tone={data.unread_alerts > 0 ? 'red' : 'green'} sub={`후속조치 ${data.open_followups}건 진행중`} />
       </div>
+
+      {close && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600">
+          <span className="font-medium text-slate-700">재무 지표 기준 월 {k.month}</span>
+          <Link to={recordsPath + '&tab=closing'} aria-label={k.month + ' 월별 마감 보기'}>
+            <CloseStatusBadge status={close.status} />
+          </Link>
+          {close.last_registered_at && (
+            <span>최근 재무 등록 <time dateTime={close.last_registered_at}>
+              {SEOUL_TIME.format(new Date(close.last_registered_at))}
+            </time></span>
+          )}
+          {close.last_confirmed_at && (
+            <span>마지막 마감 확인 <time dateTime={close.last_confirmed_at}>
+              {SEOUL_TIME.format(new Date(close.last_confirmed_at))}
+            </time></span>
+          )}
+        </div>
+      )}
 
       {/* 차트 1행 */}
       <div className="grid lg:grid-cols-3 gap-4">

@@ -1,5 +1,7 @@
 """내부 데이터 관리의 예정·기준일·월별 마감 흐름을 검증한다."""
 
+from secrets import token_urlsafe
+
 BASE = "/api/financial/workspace"
 
 
@@ -65,3 +67,42 @@ def test_monthly_close_requires_note_and_rechecks_changed_values(client, owner_h
     assert changed["status"] == "review" and changed["changed_items"] == ["financial_monthly"]
     assert client.post(path, json={**payload, "revision": changed["revision"]},
                        headers=owner_headers).json()["status"] == "closed"
+
+
+def test_dashboard_reports_close_status_for_its_revenue_month(client):
+    account = client.post("/api/auth/register", json={
+        "email": "dashboard-close@test.dev", "password": token_urlsafe(18), "name": "대시보드 확인",
+    })
+    assert account.status_code == 200, account.text
+    headers = {"Authorization": "Bearer " + account.json()["token"]}
+    company = client.post("/api/companies", json={"name": "마감 연동 확인 기업"}, headers=headers)
+    assert company.status_code == 200, company.text
+
+    dashboard = "/api/dashboard"
+    assert client.get(dashboard, headers=headers).json()["financial_close"] is None
+
+    month = "2088-04"
+    monthly = "/api/financial/monthly"
+    record = {"month": month, "revenue": 1000, "operating_profit": 100}
+    assert client.post(monthly, json=record, headers=headers).status_code == 200
+    opened = client.get(dashboard, headers=headers).json()
+    assert opened["kpis"]["month"] == month
+    assert opened["financial_close"]["status"] == "open"
+    assert opened["financial_close"]["last_registered_at"]
+    assert opened["financial_close"]["last_confirmed_at"] is None
+
+    closing = f"{BASE}/closing/{month}"
+    state = client.get(closing, headers=headers).json()
+    result = client.post(closing, headers=headers, json={"revision": state["revision"], "note": "재무 실적 확인"})
+    assert result.status_code == 200, result.text
+    confirmed = result.json()["last_confirmation"]["at"]
+    assert client.get(dashboard, headers=headers).json()["financial_close"] == {
+        **opened["financial_close"], "status": "closed", "last_confirmed_at": confirmed,
+    }
+
+    changed = client.post(monthly, json={**record, "revenue": 1300}, headers=headers)
+    assert changed.status_code == 200, changed.text
+    review = client.get(dashboard, headers=headers).json()
+    assert review["kpis"]["month"] == month and review["kpis"]["revenue"] == 1300
+    assert review["financial_close"]["status"] == "review"
+    assert review["financial_close"]["last_confirmed_at"] == confirmed

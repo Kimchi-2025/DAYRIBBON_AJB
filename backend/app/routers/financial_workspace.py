@@ -229,7 +229,7 @@ def delete_loan(record_id: int, user: User = Depends(require_write), db: Session
     return _delete_record(db, user, LoanBalance, record_id, "LOAN_BALANCE_DELETE")
 
 
-def _closing_state(db: Session, user: User, month: str) -> dict:
+def monthly_close_state(db: Session, user: User, month: str) -> dict:
     summary = month_summary(month, user, db)
     versions = dict(db.query(InternalDataChange.data_kind, func.max(InternalDataChange.id)).filter_by(
         company_id=user.company_id, month=month,
@@ -256,6 +256,7 @@ def _closing_state(db: Session, user: User, month: str) -> dict:
         issues.append("reconciliation")
     return {
         "month": month, "revision": revision, "checklist": checklist, "changed_items": changes, "issues": issues,
+        "last_financial_registration_at": summary["financial_monthly"].get("registered_at"),
         "status": "open" if latest is None else "closed" if latest.revision == revision else "review",
         "can_confirm": checklist["financial_monthly"]["count"] == 1,
         "last_confirmation": {"by": latest.confirmed_by, "at": latest.confirmed_at.isoformat() + "Z",
@@ -265,7 +266,7 @@ def _closing_state(db: Session, user: User, month: str) -> dict:
 
 @router.get("/closing/{month}")
 def get_monthly_close(month: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return _closing_state(db, user, month)
+    return monthly_close_state(db, user, month)
 
 
 @router.post("/closing/{month}")
@@ -273,7 +274,7 @@ def confirm_monthly_close(month: str, body: CloseInput, user: User = Depends(req
     company_id = user.company_id
     db.rollback()  # 인증 조회와 마감 확인의 DB 스냅샷을 분리한다.
     _lock_registrations(db, company_id)
-    state = _closing_state(db, user, month)
+    state = monthly_close_state(db, user, month)
     if body.revision != state["revision"]:
         raise HTTPException(409, "확인 중 데이터가 변경되었습니다. 최신 체크리스트를 다시 확인하세요.")
     if state["status"] == "closed":
@@ -287,4 +288,4 @@ def confirm_monthly_close(month: str, body: CloseInput, user: User = Depends(req
     db.add(row)
     audit(db, user, "MONTHLY_CLOSE_CONFIRM", "monthly_close", month, body.note)
     db.commit()
-    return _closing_state(db, user, month)
+    return monthly_close_state(db, user, month)

@@ -309,6 +309,11 @@ export function WorkspaceRecords({ mode, canWrite }) {
   )
 }
 
+export function CloseStatusBadge({ status }) {
+  const [label, tone] = CLOSE_STATUSES[status]
+  return <Badge tone={tone}>{label}</Badge>
+}
+
 export function MonthlyClosing({ month, canWrite }) {
   const [state, setState] = useState(null)
   const [note, setNote] = useState('')
@@ -340,14 +345,13 @@ export function MonthlyClosing({ month, canWrite }) {
   }
 
   if (!state) return error ? <ErrorBox error={error} /> : <Card><Loading /></Card>
-  const [label, tone] = CLOSE_STATUSES[state.status]
   return (
     <div className="space-y-4">
       <Card className="overflow-hidden">
         <div className="p-4 sm:p-5">
           <SectionTitle right={
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={tone}>{label}</Badge>
+              <CloseStatusBadge status={state.status} />
               <button type="button" className={BUTTON} disabled={busy} onClick={() => {
                 setError('')
                 setRefresh(value => value + 1)
