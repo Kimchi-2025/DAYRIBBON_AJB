@@ -63,6 +63,7 @@ LLM_TIMEOUT_SEC = int(os.getenv("LLM_TIMEOUT_SEC", "90"))
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))
 # 월간 LLM 토큰 예산 — 0이면 제한 없음. 초과 시 자동으로 규칙 엔진 폴백
 LLM_MONTHLY_TOKEN_BUDGET = int(os.getenv("LLM_MONTHLY_TOKEN_BUDGET", "0"))
+FINANCIAL_ASSISTANT_LLM_ENABLED = os.getenv("FINANCIAL_ASSISTANT_LLM_ENABLED", "0") == "1"
 
 # --- 외부 데이터 수집 (정식 전환 B) ---
 EXIM_API_KEY = os.getenv("EXIM_API_KEY", "")      # 한국수출입은행 환율 API

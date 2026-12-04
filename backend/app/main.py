@@ -14,7 +14,7 @@ from .database import Base, SessionLocal, engine
 from .models import AnalysisResult, Company
 from .routers import (
     alerts, analysis, audit, auth, collection, company, dashboard, decisions,
-    demo_events, finance, finance_market, finance_news, financial, kpi, news, ops, reports, simulation,
+    demo_events, finance, finance_market, finance_news, financial, financial_workspace, kpi, news, ops, reports, simulation,
 )
 from .seed import seed
 
@@ -193,7 +193,7 @@ for r in (auth.auth_router, company.company_router, dashboard.router,
           financial.router, news.router, finance.router, finance_news.router, finance_market.router, analysis.router,
           simulation.router, alerts.router, decisions.router,
           reports.router, audit.router, collection.router, kpi.router,
-          ops.router):
+          ops.router, financial_workspace.router):
     app.include_router(r)
 
 # 데모 전용 라우터 — DEMO_EVENTS_ENABLED=1 일 때만 노출 (실데이터 오염 방지)

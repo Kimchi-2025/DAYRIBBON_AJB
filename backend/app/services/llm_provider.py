@@ -23,7 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..config import (
-    LLM_API_KEY, LLM_BASE_URL, LLM_MAX_RETRIES, LLM_MODEL,
+    FINANCIAL_ASSISTANT_LLM_ENABLED, LLM_API_KEY, LLM_BASE_URL, LLM_MAX_RETRIES, LLM_MODEL,
     LLM_MONTHLY_TOKEN_BUDGET, LLM_TIMEOUT_SEC,
 )
 from ..models import AnalysisResult, Company, CompanyNewsScore, LlmCall, NewsItem
@@ -235,6 +235,30 @@ def _call_llm(db: Session, company: Company, ctx: dict) -> tuple:
 
 
 # ---------- 분석 실행 ----------
+def request_json(instructions: str, payload: dict) -> dict | None:
+    """내부 데이터 분석 도우미의 질문 분류를 호출한다."""
+    if not FINANCIAL_ASSISTANT_LLM_ENABLED or not llm_enabled():
+        return None
+    try:
+        response = httpx.post(
+            LLM_BASE_URL.rstrip("/") + "/chat/completions",
+            headers={"Authorization": f"Bearer {LLM_API_KEY}"},
+            json={
+                "model": LLM_MODEL,
+                "messages": [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+                "response_format": {"type": "json_object"},
+            },
+            timeout=httpx.Timeout(8, connect=2),
+        )
+        response.raise_for_status()
+        parsed = json.loads(response.json()["choices"][0]["message"]["content"])
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, IndexError, TypeError, RecursionError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
 
 def run_llm_analyses(db: Session, company_id: int, trigger: str = "manual"):
     """LLM 기반 분석. 옵트인·예산·호출 실패 시 None → 호출자가 폴백한다."""

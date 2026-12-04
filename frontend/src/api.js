@@ -29,22 +29,32 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
   const ct = res.headers.get('content-type') || ''
   if (!res.ok) {
     let msg = `오류 ${res.status}`
+    let detail
     try {
       const j = await res.json()
-      msg = j.detail || msg
+      detail = j.detail
+      if (Array.isArray(detail)) {
+        msg = detail.map(item => item.msg).filter(Boolean).join(' · ') || msg
+      } else if (typeof detail === 'string') {
+        msg = detail
+      } else if (typeof detail?.message === 'string') {
+        msg = detail.message
+      }
     } catch { /* ignore */ }
-    throw new Error(msg)
+    throw Object.assign(new Error(msg), { detail })
   }
   if (ct.includes('application/pdf')) return res.blob()
   return res.json()
 }
 
-export function uploadFinancialFile(file, kind, previewToken = null) {
+export function uploadFinancialFile(file, kind, previewToken = null, pdfEdits = null, { output = 'json' } = {}) {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('data_kind', kind)
   if (previewToken) formData.append('preview_token', previewToken)
-  return api('/api/financial/upload' + (previewToken ? '' : '/preview'), { method: 'POST', formData })
+  if (pdfEdits) formData.append('pdf_values', JSON.stringify(pdfEdits))
+  const path = previewToken ? '/api/financial/upload' : '/api/financial/upload/preview' + (output === 'xlsx' ? '?format=xlsx' : '')
+  return api(path, { method: 'POST', formData })
 }
 
 export function fmtWon(v) {
