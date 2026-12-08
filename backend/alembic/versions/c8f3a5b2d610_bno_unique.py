@@ -23,9 +23,11 @@ def upgrade() -> None:
         "WHERE business_number IS NOT NULL GROUP BY business_number HAVING cnt > 1"
     )).fetchall()
     if dup_rows:
-        print(f"[마이그레이션 경고] 중복 사업자번호 {len(dup_rows)}건 발견 — 자동 삭제하지 않습니다. "
-              f"인덱스 생성을 건너뛰니 수동 정리 후 재적용하세요: {[r[0][:3] + '***' for r in dup_rows]}")
-        return
+        # 자동 삭제는 절대 하지 않지만, UNIQUE 제약 없이 성공 처리되는 것도 방지 — 명확한 오류로 중단
+        masked = [r[0][:3] + "***" for r in dup_rows]
+        raise RuntimeError(
+            f"기존 중복 사업자번호 {len(dup_rows)}건 발견 — 마이그레이션을 중단합니다. "
+            f"데이터는 삭제하지 않았습니다. 중복을 수동 정리한 뒤 다시 배포하세요: {masked}")
     # 3) nullable 전환 + unique 인덱스
     with op.batch_alter_table("companies") as batch:
         batch.alter_column("business_number", existing_type=sa.String(20), nullable=True)
