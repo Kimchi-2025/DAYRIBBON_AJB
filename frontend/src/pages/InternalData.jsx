@@ -463,8 +463,9 @@ function InternalDataView({ initialMonth, initialTab }) {
   const [kind, setKind] = useState('financial_monthly')
   const [tab, setTab] = useState(initialTab)
   const showData = tab === 'data'
+  const showAll = tab === 'all'
   const showHistory = tab === 'history' || tab === 'changes'
-  const showRegistration = showData || tab === 'upload' || showHistory
+  const showRegistration = showData || tab === 'upload' || showHistory || showAll
   const [summary, setSummary] = useState(null)
   const [rows, setRows] = useState(null)
   const [page, setPage] = useState(1)
@@ -528,14 +529,16 @@ function InternalDataView({ initialMonth, initialTab }) {
     setUploads(null)
     setChanges(null)
     setLoadErrors(previous => ({ ...previous, table: '' }))
-    if (tab === 'history' || tab === 'changes' || (tab === 'data' && month)) {
+    if (tab === 'history' || tab === 'changes' || tab === 'all' || (tab === 'data' && month)) {
       const path = tab === 'history' ? '/api/financial/uploads' : tab === 'changes' ? changesPath
+        : tab === 'all' ? route
         : recordsPath
       api(path)
         .then(data => {
           if (!active) return
           if (tab === 'history') setUploads(data)
           else if (tab === 'changes') setChanges(data)
+          else if (tab === 'all') setRows(Array.isArray(data) ? data : data.items || [])
           else if (!config.identity) setRows(data)
           else if (data.page > data.total_pages) setPage(data.total_pages)
           else {
@@ -546,7 +549,7 @@ function InternalDataView({ initialMonth, initialTab }) {
         .catch(error => { if (active) setLoadErrors(previous => ({ ...previous, table: error.message })) })
     }
     return () => { active = false }
-  }, [tab, recordsPath, config.identity, month, revision, changesPath])
+  }, [tab, route, recordsPath, config.identity, month, revision, changesPath])
 
   const focusData = () => {
     dataHeading.current?.scrollIntoView({ block: 'start' })
@@ -863,7 +866,7 @@ function InternalDataView({ initialMonth, initialTab }) {
       </header>
 
       <nav aria-label="내부 데이터 관리" className="flex flex-wrap items-center gap-1 border-b border-slate-200 pb-1">
-        {[['data', '등록 데이터'], ['history', '이력'], ['settlements', '외화 결제예정'],
+        {[['data', '등록 데이터'], ['all', '전체 보기'], ['history', '이력'], ['settlements', '외화 결제예정'],
           ['loans', '차입금 현황'], ['closing', '월별 마감']].map(([key, label]) => {
           const active = key === 'history' ? showHistory : tab === key
           return (
@@ -1025,6 +1028,47 @@ function InternalDataView({ initialMonth, initialTab }) {
             )}
           </Card>
         </>
+      )}
+
+      {showAll && (
+        <Card className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 sm:px-5">
+            <h2 className="text-sm font-semibold text-slate-800">{config.label} 전체 보기</h2>
+            <span className="text-xs text-slate-500">
+              전체 기간 · 조회 전용{kind === 'financial_monthly' ? ' · 최근 36개월' : ' · 최대 200건'}
+            </span>
+          </div>
+          {rows === null ? (!loadErrors.table && <Loading />) : rows.length === 0 ? (
+            <EmptyState title="등록된 데이터가 없습니다" desc={canWrite ? '직접 입력하거나 파일을 업로드하세요.' : undefined} />
+          ) : (
+            <>
+              <DataTable scrollLabel={config.label + ' 전체 표'} columns={['기준 월', ...dataColumns,
+                ...(showMargin ? [{ label: '수익률 (%)', numeric: true }] : []),
+                '마지막 등록', '등록 방식']}>
+                {rows.map(row => (
+                  <tr key={row.id} className="hover:bg-slate-50">
+                    <td className={CELL + ' font-medium text-slate-900'}>{row.month}</td>
+                    {config.fields.map(([field, , type]) => {
+                      const numeric = type === 'money' || type === 'number'
+                      const value = row[field]
+                      return <td key={field} className={numeric ? NUMBER_CELL : CELL}>
+                        {value == null || value === '' ? '—' : numeric ? EXACT_NUMBER.format(value) : value}
+                      </td>
+                    })}
+                    {showMargin && (
+                      <td className={NUMBER_CELL}>{row.revenue ? fmtNum(100 * (kind === 'financial_monthly' ? row.operating_profit : row.revenue - row.cost) / row.revenue) : '—'}</td>
+                    )}
+                    <td className={CELL + ' text-xs text-slate-600'}>{row.registered_at ? KST.format(new Date(row.registered_at)) : '—'}</td>
+                    <td className={CELL + ' text-xs text-slate-600'}>{METHODS[row.registration_method] || '기록 없음'}</td>
+                  </tr>
+                ))}
+              </DataTable>
+              <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+                전체 기간의 데이터를 최신 월 순으로 표시합니다. 수정·삭제는 등록 데이터 탭에서 해당 월을 선택해 진행하세요.
+              </p>
+            </>
+          )}
+        </Card>
       )}
 
       {tab === 'upload' && canWrite && (

@@ -65,6 +65,10 @@ LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))
 LLM_MONTHLY_TOKEN_BUDGET = int(os.getenv("LLM_MONTHLY_TOKEN_BUDGET", "0"))
 FINANCIAL_ASSISTANT_LLM_ENABLED = os.getenv("FINANCIAL_ASSISTANT_LLM_ENABLED", "0") == "1"
 
+# 국세청 사업자등록 상태조회 (공공데이터포털). 미설정 시 검증 없이 승인 대기 상태 유지
+NTS_API_KEY = os.getenv("NTS_API_KEY", "")
+NTS_API_TIMEOUT_SEC = int(os.getenv("NTS_API_TIMEOUT_SEC", "10"))
+
 # --- 외부 데이터 수집 (정식 전환 B) ---
 EXIM_API_KEY = os.getenv("EXIM_API_KEY", "")      # 한국수출입은행 환율 API
 ECOS_API_KEY = os.getenv("ECOS_API_KEY", "")      # 한국은행 ECOS

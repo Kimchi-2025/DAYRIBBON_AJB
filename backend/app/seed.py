@@ -106,6 +106,7 @@ def seed(db: Session):
         fx_settlement_ratio=0.55,
         interest_areas="반도체 공급망, 수출 통상정책, 환율, 전장부품 수요",
         risk_concerns="환율 급등, 실리콘 웨이퍼·동박 가격 상승, 국내 전장부품 A사 매출 집중",
+        verification_status="approved", verification_note="데모 기업 — 가상 데이터", verification_method="legacy_granted",
     )
     db.add(company)
     db.flush()

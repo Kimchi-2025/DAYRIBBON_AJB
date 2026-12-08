@@ -78,7 +78,7 @@ def test_dashboard_reports_close_status_for_its_revenue_month(client):
     })
     assert account.status_code == 200, account.text
     headers = {"Authorization": "Bearer " + account.json()["token"]}
-    company = client.post("/api/companies", json={"name": "마감 연동 확인 기업"}, headers=headers)
+    company = client.post("/api/companies", json={"name": "마감 연동 확인 기업", "business_number": "8800003403", "representative_name": "테스트", "opening_date": "20200101"}, headers=headers)
     assert company.status_code == 200, company.text
 
     dashboard = "/api/dashboard"
@@ -154,7 +154,7 @@ def test_closing_overview_uses_seoul_month_and_matches_detail(client, owner_head
         "email": "closing-overview@test.dev", "password": token_urlsafe(18), "name": "마감 검증",
     })
     other_headers = {"Authorization": f"Bearer {signup.json()['token']}"}
-    assert client.post("/api/companies", headers=other_headers, json={"name": "별도 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=other_headers, json={"name": "별도 기업", "business_number": "8800003500", "representative_name": "테스트", "opening_date": "20200101"}).status_code == 200
     other = client.get(overview, headers=other_headers).json()["items"][0]
     assert other["status"] == "open" and other["changed_items"] == []
     assert other["checklist"]["customer_monthly"]["count"] == 0

@@ -6,6 +6,10 @@ import { ErrorBox } from '../components/ui'
 
 const FIELDS = [
   ['name', '기업명 *', 'text'],
+  ['business_number', '사업자등록번호 * (숫자 10자리)', 'text'],
+  ['representative_name', '대표자명 * (사업자등록증의 대표자 이름)', 'text'],
+  ['opening_date', '개업일자 * (사업자등록증의 개업연월일)', 'date'],
+  ['corporate_number', '법인등록번호 (법인만, 숫자 13자리)', 'text'],
   ['business_type', '사업자 유형', 'select'],
   ['industry', '업종', 'text'],
   ['size', '기업 규모 (예: 중소기업 · 직원 50명)', 'text'],
@@ -113,7 +117,7 @@ export default function Onboarding() {
 
         <div className="bg-white rounded-2xl p-6 border border-slate-200">
           <h2 className="text-sm font-bold text-slate-800 mb-1">새 기업 등록</h2>
-          <p className="text-xs text-slate-400 mb-4">기업명만 필수입니다. 나머지는 설정에서 언제든 입력할 수 있습니다.</p>
+          <p className="text-xs text-slate-400 mb-4">기업명·사업자등록번호·대표자명·개업일자는 필수입니다. 국세청에 등록된 정보와 일치하는지 확인하며, 확인 전에는 데이터 메뉴 이용이 제한됩니다. 이 확인은 등록 정보의 일치 여부를 보는 것으로 대표자 본인 인증이 아니며, 대표자명은 인증 목적 외에 사용하지 않습니다.</p>
           <form onSubmit={registerCompany} className="grid md:grid-cols-2 gap-3">
             {FIELDS.map(([k, label, type]) => (
               <label key={k} className={`text-xs text-slate-500 ${k === 'name' ? 'md:col-span-2' : ''}`}>
@@ -126,7 +130,7 @@ export default function Onboarding() {
                     <option value="sole_proprietor">개인사업자</option>
                   </select>
                 ) : (
-                  <input required={k === 'name'} value={form[k] || ''}
+                  <input required={['name', 'business_number', 'representative_name', 'opening_date'].includes(k)} type={type === 'date' ? 'date' : 'text'} value={form[k] || ''}
                     onChange={e => setForm({ ...form, [k]: e.target.value })}
                     className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
                 )}
@@ -135,7 +139,7 @@ export default function Onboarding() {
             <div className="md:col-span-2">
               <button disabled={busy}
                 className="bg-brand-600 text-white text-sm rounded-lg px-5 py-2.5 hover:bg-brand-700 disabled:opacity-50">
-                {busy ? '등록 중…' : '기업 등록하고 시작하기 (OWNER 권한 부여)'}
+                {busy ? '사업자 확인 및 등록 중…' : '사업자 확인 후 기업 등록 (OWNER 권한 부여)'}
               </button>
             </div>
           </form>

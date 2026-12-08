@@ -52,7 +52,7 @@ def test_assistant_uses_existing_totals_and_company_scoped_history(client, owner
     assert account.status_code == 200, account.text
     other = {"Authorization": f"Bearer {account.json()['token']}"}
     assert client.post(ASSISTANT, headers=other, json=question).status_code == 400
-    assert client.post("/api/companies", headers=other, json={"name": "별도 분석 검증 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=other, json={"name": "별도 분석 검증 기업", "business_number": "8800003306", "representative_name": "테스트", "opening_date": "20200101"}).status_code == 200
     empty = client.post(ASSISTANT, headers=other, json=question).json()
     assert empty["reconciliation"]["status"] == "missing" and empty["changes"] == []
 

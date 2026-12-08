@@ -46,6 +46,24 @@ def require_write(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def require_approved_company(user: User = Depends(get_current_user)) -> User:
+    """가입 승인(사업자 인증) 완료 기업만 데이터 메뉴 접근 허용.
+
+    기업 미소속 사용자(온보딩 전)는 통과 — 어차피 볼 데이터가 없고,
+    기업 등록·초대 수락 절차를 밟아야 하기 때문. 승인 대기/거절 기업은
+    403으로 차단해 정상 사업자 확인 전 실제 서비스 사용을 막는다.
+    """
+    company = user.company
+    if company is not None and company.verification_status != "approved":
+        if company.verification_status == "rejected":
+            raise HTTPException(
+                403, f"사업자 확인에 실패했습니다. {company.verification_note} "
+                     "기업 설정에서 사업자등록번호를 확인해 주세요.")
+        raise HTTPException(
+            403, "사업자 확인이 진행 중입니다. 확인이 완료되면 이용할 수 있습니다.")
+    return user
+
+
 def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role not in ADMIN_ROLES:
         raise HTTPException(403, "관리자(ADMIN/OWNER) 권한이 필요합니다.")

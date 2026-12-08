@@ -290,7 +290,7 @@ def test_detail_page_after_200_rows_can_be_confirmed_and_deleted(client, owner_h
     })
     assert account.status_code == 200, account.text
     other = {"Authorization": f"Bearer {account.json()['token']}"}
-    assert client.post("/api/companies", headers=other, json={"name": "별도 페이지 검증 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=other, json={"name": "별도 페이지 검증 기업", "business_number": {"product_monthly": "8800003005", "customer_monthly": "8800003607", "material_purchase": "8800003704"}[kind], "representative_name": "테스트", "opening_date": "20200101"}).status_code == 200
     assert list_page(1, other)["total"] == 0
     empty = client.get(export, headers=other, params=filters)
     workbook = load_workbook(io.BytesIO(empty.content))
@@ -384,7 +384,7 @@ def test_upload_result_history_stays_fixed_while_current_record_can_be_edited(cl
         "email": "upload-result-isolation@test.dev", "password": token_urlsafe(18), "name": "업로드 결과 격리",
     })
     other = {"Authorization": f"Bearer {account.json()['token']}"}
-    assert client.post("/api/companies", headers=other, json={"name": "별도 업로드 결과 회사"}).status_code == 200
+    assert client.post("/api/companies", headers=other, json={"name": "별도 업로드 결과 회사", "business_number": "8800003102", "representative_name": "테스트", "opening_date": "20200101"}).status_code == 200
     assert client.get(second_path, headers=other).status_code == 404
     assert client.get(edit, headers=other).status_code == 404
 
@@ -499,7 +499,7 @@ def test_existing_actuals_are_replaced_only_after_fresh_explicit_restore(client,
         "email": "restore-isolation@test.dev", "password": token_urlsafe(18), "name": "복원 격리 검증",
     })
     other = {"Authorization": f"Bearer {account.json()['token']}"}
-    assert client.post("/api/companies", headers=other, json={"name": "별도 복원 검증 기업"}).status_code == 200
+    assert client.post("/api/companies", headers=other, json={"name": "별도 복원 검증 기업", "business_number": "8800003209", "representative_name": "테스트", "opening_date": "20200101"}).status_code == 200
     assert client.get(restore_path, headers=other).status_code == 404
     compare = client.get(restore_path, headers=owner_headers).json()
     body = {"preview_token": compare["preview_token"], "replace_existing": True}

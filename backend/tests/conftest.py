@@ -17,11 +17,24 @@ os.environ["COLLECT_INTERVAL_SEC"] = "86400"
 # 테스트 중 실제 외부 호출 차단 (수집기는 mock으로 검증)
 os.environ["NEWS_COLLECT_ENABLED"] = "0"
 os.environ["GDELT_ENABLED"] = "0"
+# 실제 국세청 API 호출 방지 — 테스트는 모의 검증으로 대체하고 키는 비운다
+os.environ["NTS_API_KEY"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+
+# 테스트에서는 국세청 검증을 자동 승인으로 대체 — 실제 검증 로직(체크섬·차단)은
+# test_business_verification.py에서 단위 검증한다.
+import app.routers.company as _company_module  # noqa: E402
+
+
+def _fake_verify(_bno, _rep="", _date=""):
+    return {"status": "approved", "note": "테스트 자동 승인", "verified": True}
+
+
+_company_module.verify_business = _fake_verify
 
 
 @pytest.fixture(scope="session")

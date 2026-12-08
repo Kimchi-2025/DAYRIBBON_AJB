@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { api, fmtDate } from '../api'
 import { Badge, ErrorBoundary } from './ui'
@@ -18,6 +18,7 @@ const NAV = [
   { to: 'settings', label: '기업 설정', icon: '⚙️' },
   { to: 'audit', label: '감사 추적 로그', icon: '🧾' },
   { to: 'ops', label: '운영 상태', icon: '🖥️', admin: true },
+  { to: 'guide', label: '이용 안내', icon: '❓' },
 ]
 
 const ROLE_LABEL = { OWNER: '대표/최고관리자', ADMIN: '관리자', MEMBER: '실무 담당자', VIEWER: '읽기 전용(감사)' }
@@ -27,6 +28,8 @@ export default function Layout() {
   const nav = useNavigate()
   const [unread, setUnread] = useState(0)
   const [open, setOpen] = useState(false)
+  const [verifyStatus, setVerifyStatus] = useState(null)
+  const location = useLocation()
 
   useEffect(() => {
     let alive = true
@@ -37,6 +40,13 @@ export default function Layout() {
     const t = setInterval(load, 30000)
     return () => { alive = false; clearInterval(t) }
   }, [])
+
+  // 사업자 인증 상태 — 미승인 기업은 설정·이용 안내 외 화면을 안내 화면으로 대체
+  useEffect(() => {
+    api('/api/company')
+      .then(c => setVerifyStatus(c.verification_status || 'approved'))
+      .catch(() => setVerifyStatus('approved'))
+  }, [location.pathname])
 
   const isViewer = user?.role === 'VIEWER'
   const isAdmin = user?.role === 'OWNER' || user?.role === 'ADMIN'
@@ -86,7 +96,25 @@ export default function Layout() {
         </header>
         <main className="flex-1 overflow-y-auto p-4 md:p-6">
           <ErrorBoundary>
-            <Outlet />
+            {verifyStatus && verifyStatus !== 'approved' && !['settings', 'guide'].includes(location.pathname.split('/').pop()) ? (
+              <div className="flex items-center justify-center p-8 min-h-[60vh]">
+                <div className="max-w-md bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-sm">
+                  <div className="text-4xl mb-3">{verifyStatus === 'rejected' ? '🚫' : '⏳'}</div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {verifyStatus === 'rejected' ? '사업자 인증이 거절되었습니다' : '사업자 인증 확인 중입니다'}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-2 leading-relaxed">
+                    {verifyStatus === 'rejected'
+                      ? '등록하신 사업자등록번호를 확인할 수 없습니다. 기업 설정에서 번호를 수정하면 다시 검증됩니다.'
+                      : '국세청에 등록된 사업자 정보와 일치하는지 확인하고 있습니다. 신규 사업자는 국세청 반영까지 1~2일 걸릴 수 있습니다. 확인이 완료되면 모든 메뉴를 이용하실 수 있습니다.'}
+                  </p>
+                  <div className="mt-5 flex gap-2 justify-center">
+                    <NavLink to="/app/settings" className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700">기업 설정으로 이동</NavLink>
+                    <NavLink to="/app/guide" className="border border-slate-300 text-slate-600 text-sm rounded-lg px-4 py-2 hover:bg-slate-50">이용 안내 보기</NavLink>
+                  </div>
+                </div>
+              </div>
+            ) : <Outlet />}
           </ErrorBoundary>
         </main>
       </div>

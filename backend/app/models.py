@@ -15,6 +15,8 @@ def utcnow():
 
 class Company(Base):
     __tablename__ = "companies"
+    # DB 수준 중복 방지 — NULL(미등록)은 서로 다른 값으로 허용(SQLite·MySQL 공통)
+    __table_args__ = (UniqueConstraint("business_number", name="uq_companies_business_number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 신규 등록 기업은 빈 상태로 시작 (데모 기본값 없음 — 시드가 명시적으로 채움)
@@ -36,6 +38,20 @@ class Company(Base):
     risk_concerns: Mapped[str] = mapped_column(Text, default="")
     # 기업별 외부 AI(LLM) 전송 승인 — 미승인 시 실데이터를 외부 LLM에 보내지 않음
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 사업자 인증 — 사업자등록번호는 기업 등록 시 필수, 법인등록번호는 법인만 선택 입력
+    business_number: Mapped[str | None] = mapped_column(String(20), nullable=True)  # NULL = 미등록(기존 기업). unique 인덱스 대상
+    corporate_number: Mapped[str] = mapped_column(String(20), default="")
+    # 가입 승인 상태 — approved(정상 사업자 확인) / pending(확인 대기) / rejected(확인 실패)
+    verification_status: Mapped[str] = mapped_column(String(20), default="pending")
+    verification_note: Mapped[str] = mapped_column(String(300), default="")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 진위확인 입력 정보 — 대표자명은 인증 목적 최소 수집 개인정보(마스킹 없이 필요 범위만 보관)
+    representative_name: Mapped[str] = mapped_column(String(50), default="")
+    opening_date: Mapped[str] = mapped_column(String(8), default="")  # yyyymmdd
+    # 인증 경로 구분 — nts_validated(국세청 진위확인 통과) / legacy_granted(도입 이전 기존 기업)
+    verification_method: Mapped[str] = mapped_column(String(20), default="")
+    # 반복 인증 요청 제한용 — 마지막 검증 시도 시각
+    last_verification_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     users = relationship("User", back_populates="company")

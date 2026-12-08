@@ -120,3 +120,13 @@
 | `DART_API_KEY` | opendart.fss.or.kr → 인증키 신청 | 무료, `DART_CORP_CODES`(고유번호)도 필요 |
 
 모두 Render `dayribbon-api` → Environment에 등록하면 다음 스케줄러 틱부터 수집 시작 — 코드 변경 불필요.
+
+## 국세청 사업자등록정보 진위확인 및 상태조회 (2026-12-02 진위확인 강화)
+- 공공데이터포털 15081808 — 활용 신청 후 일반 인증키 발급, 무료(1회 100건·1일 100만건)
+- 환경변수: `NTS_API_KEY`(필수), `NTS_API_TIMEOUT_SEC`(기본 10)
+- 인증키 이중 인코딩 주의: 포털 발급 키가 URL 인코딩 형태(% 포함)면 코드에서 한 번 디코딩 후 사용 — 평문·인코딩키 모두 동작
+- 사용 API 2종:
+  - 진위확인 POST `https://api.odcloud.kr/api/nts-businessman/v1/validate` — body `{"businesses":[{"b_no","start_dt","p_nm"}]}`, 응답 valid 01=일치/02=불일치
+  - 상태조회 POST `https://api.odcloud.kr/api/nts-businessman/v1/status` — body `{"b_no":[...]}`, 응답 b_stt_cd 01=계속/02=휴업/03=폐업
+- 신규 개업자는 국세청 반영까지 1~2일 소요 — 이 기간은 pending 처리(거절 아님)
+- 키 미설정·통신 오류·한도 초과 시에도 서비스는 중단되지 않고 인증 대기 상태로 유지

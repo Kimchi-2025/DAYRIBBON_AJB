@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -13,6 +14,10 @@ from ..schemas import (
     UserUpdate,
 )
 from ..security import generate_token, hash_token
+from ..services.business_verification import (
+    apply_verification, normalize_business_number, normalize_opening_date,
+    valid_business_checksum, verify_business,
+)
 from ..utils import fmt_krw
 
 company_router = APIRouter(prefix="/api", tags=["company"])
@@ -20,6 +25,24 @@ company_router = APIRouter(prefix="/api", tags=["company"])
 VALID_ROLES = {"OWNER", "ADMIN", "MEMBER", "VIEWER"}
 INVITABLE_ROLES = {"ADMIN", "MEMBER", "VIEWER"}  # OWNER는 초대로 부여 불가
 INVITE_TTL_DAYS = 7
+# 반복 인증 요청 제한 — 같은 기업의 재검증은 60초 간격 제한(국세청 호출 한도 보호)
+REVERIFY_MIN_INTERVAL_SEC = 60
+
+
+def _run_verification(c: Company) -> dict:
+    # 기업 레코드의 사업자 정보로 국세청 진위확인+상태조회를 수행한다.
+    return verify_business(c.business_number, c.representative_name, c.opening_date)
+
+
+def _check_duplicate_bno(db: Session, bno: str, exclude_id: int | None = None) -> None:
+    # 사업자등록번호 중복 등록 차단 — 다른 기업이 이미 같은 번호를 쓰면 409.
+    if not bno:
+        return
+    q = db.query(Company).filter(Company.business_number == bno)
+    if exclude_id:
+        q = q.filter(Company.id != exclude_id)
+    if q.first():
+        raise HTTPException(409, "이미 등록된 사업자등록번호입니다. 같은 사업자의 워크스페이스가 존재합니다.")
 
 
 def company_dict(c: Company) -> dict:
@@ -33,6 +56,13 @@ def company_dict(c: Company) -> dict:
         "fx_settlement_ratio": c.fx_settlement_ratio,
         "interest_areas": c.interest_areas, "risk_concerns": c.risk_concerns,
         "allow_external_ai": c.allow_external_ai,
+        "business_number": c.business_number,
+        "corporate_number": c.corporate_number,
+        "verification_status": c.verification_status,
+        "verification_note": c.verification_note,
+        "verification_method": c.verification_method,
+        "representative_name": c.representative_name,
+        "opening_date": c.opening_date,
         "annual_revenue_fmt": fmt_krw(c.annual_revenue),
         "annual_raw_material_cost_fmt": fmt_krw(c.annual_raw_material_cost),
     }
@@ -66,7 +96,20 @@ def create_company(body: CompanyCreate, user: User = Depends(get_current_user),
 
     데모 데이터는 일절 생성하지 않는다. 신규 기업은 빈 상태에서 시작한다.
     """
-    c = Company(**body.model_dump())
+    data = body.model_dump()
+    # 사업자등록번호 정규화 후 검증 — 체크섬 불합격이면 등록 자체를 거절
+    data["business_number"] = normalize_business_number(data.get("business_number", "")) or None
+    data["corporate_number"] = normalize_business_number(data.get("corporate_number", ""))
+    data["opening_date"] = normalize_opening_date(data.get("opening_date", ""))
+    # 형식(체크섬) 검증은 외부 조회와 무관하게 항상 수행 — 가짜 번호는 등록 자체 거절
+    if not valid_business_checksum(data["business_number"]):
+        raise HTTPException(400, "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리의 실제 번호인지 확인해 주세요.")
+    if not data["opening_date"]:
+        raise HTTPException(400, "개업일자가 올바르지 않습니다. 사업자등록증의 개업연월일 8자리를 입력해 주세요.")
+    _check_duplicate_bno(db, data["business_number"])
+    c = Company(**data)
+    result = _run_verification(c)
+    apply_verification(c, result)
     db.add(c)
     db.flush()
     m = Membership(user_id=user.id, company_id=c.id, role="OWNER")
@@ -74,7 +117,12 @@ def create_company(body: CompanyCreate, user: User = Depends(get_current_user),
     db.add(NotificationSetting(company_id=c.id))
     _activate_company(user, m)
     audit(db, user, "COMPANY_CREATE", "company", c.id, f"기업 등록: {c.name}")
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 동시 가입 경쟁 등으로 DB unique 제약 위반 — 안전하게 롤백 후 409
+        db.rollback()
+        raise HTTPException(409, "이미 등록된 사업자등록번호입니다. 같은 사업자의 워크스페이스가 존재합니다.")
     return {"company": company_dict(c), "role": "OWNER"}
 
 
@@ -121,10 +169,28 @@ def update_company(body: CompanyUpdate, user: User = Depends(require_write),
     if not c:
         raise HTTPException(404, "소속 기업이 없습니다.")
     data = body.model_dump(exclude_unset=True)
+    if "business_number" in data or "corporate_number" in data:
+        data["business_number"] = normalize_business_number(data.get("business_number") or c.business_number)
+        data["corporate_number"] = normalize_business_number(data.get("corporate_number") or c.corporate_number)
     for k, v in data.items():
         setattr(c, k, v)
+    # 사업자등록번호가 바뀌면 재검증 — 정상 확인 시 승인 상태 갱신
+    verify_keys = {"business_number", "representative_name", "opening_date"}
+    if verify_keys & set(data):
+        if not valid_business_checksum(c.business_number):
+            raise HTTPException(400, "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리의 실제 번호인지 확인해 주세요.")
+        if not normalize_opening_date(c.opening_date):
+            raise HTTPException(400, "개업일자가 올바르지 않습니다. 사업자등록증의 개업연월일 8자리를 입력해 주세요.")
+        c.opening_date = normalize_opening_date(c.opening_date)
+        _check_duplicate_bno(db, c.business_number, exclude_id=c.id)
+        result = _run_verification(c)
+        apply_verification(c, result)
     audit(db, user, "COMPANY_UPDATE", "company", c.id, f"수정 항목: {', '.join(data.keys())}")
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "이미 등록된 사업자등록번호입니다. 다른 번호인지 확인해 주세요.")
     # 프로필 변경 → 자동 재분석 트리거 (지시서 §18). 사용자 직접 변경이므로 강제 실행.
     try:
         from ..services.analysis_engine import run_pipeline
@@ -132,6 +198,38 @@ def update_company(body: CompanyUpdate, user: User = Depends(require_write),
         db.commit()
     except Exception:
         db.rollback()   # 재분석 실패가 프로필 저장을 실패시키지 않음
+    return company_dict(c)
+
+
+@company_router.post("/company/reverify")
+def reverify_company(user: User = Depends(require_write), db: Session = Depends(get_db)):
+    """사업자 인증 재검증 — 국세청 확인이 지연됐거나 정보를 고친 뒤 수동 재시도.
+
+    반복 요청 제한: 마지막 시도 후 60초 이내면 429 — 국세청 호출 한도 보호.
+    """
+    c = user.company
+    if not c:
+        raise HTTPException(404, "소속 기업이 없습니다.")
+    if not valid_business_checksum(c.business_number) or not normalize_opening_date(c.opening_date):
+        raise HTTPException(400, "사업자등록번호·대표자명·개업일자를 먼저 올바르게 입력해 주세요.")
+    if c.last_verification_at and (datetime.utcnow() - c.last_verification_at).total_seconds() < REVERIFY_MIN_INTERVAL_SEC:
+        raise HTTPException(429, "인증 요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요.")
+    # 시도 시각을 먼저 커밋 — 동시 재인증 요청이 있어도 먼저 커밋된 시각이 보여 한 건만 진행
+    c.last_verification_at = datetime.utcnow()
+    db.commit()
+    snapshot = (c.business_number, c.representative_name, c.opening_date)
+    result = verify_business(*snapshot)
+    # 인증 응답이 오는 동안 다른 요청이 정보를 바꿨다면 이 결과는 폐기 — 잘못된 반영 방지
+    db.expire(c)
+    db.refresh(c)
+    current = (c.business_number, c.representative_name, c.opening_date)
+    if current != snapshot:
+        audit(db, user, "COMPANY_REVERIFY", "company", c.id, "인증 중 정보 변경으로 결과 미반영")
+        db.commit()
+        return company_dict(c)
+    apply_verification(c, result)
+    audit(db, user, "COMPANY_REVERIFY", "company", c.id, f"재인증 결과: {result['status']}")
+    db.commit()
     return company_dict(c)
 
 
