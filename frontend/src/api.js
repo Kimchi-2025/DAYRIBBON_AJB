@@ -9,7 +9,7 @@ export function setToken(t) {
   else localStorage.removeItem('dayribbon_token')
 }
 
-export async function api(path, { method = 'GET', body, formData } = {}) {
+export async function api(path, { method = 'GET', body, formData, signal } = {}) {
   const headers = {}
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
@@ -20,7 +20,7 @@ export async function api(path, { method = 'GET', body, formData } = {}) {
     headers['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)
   }
-  const res = await fetch(`${BASE}${path}`, { method, headers, body: payload })
+  const res = await fetch(`${BASE}${path}`, { method, headers, body: payload, signal })
   if (res.status === 401) {
     setToken(null)
     window.location.href = '/login'

@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react'
-import { api, fmtWon } from '../api'
+import React, { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
 import { useAuth } from '../auth'
-import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle } from '../components/ui'
+import { Badge, Card, EmptyState, ErrorBox, Loading } from '../components/ui'
+import MonthlyReport from '../components/MonthlyReport'
+import LegacyReportContent from '../components/LegacyReportContent'
 
 export default function Reports() {
   const { user } = useAuth()
@@ -9,141 +11,66 @@ export default function Reports() {
   const [data, setData] = useState(null)
   const [period, setPeriod] = useState('')
   const [detail, setDetail] = useState(null)
+  const [readiness, setReadiness] = useState(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [loading, setLoading] = useState(true)
   const [genning, setGenning] = useState(false)
+  const generationLock = useRef(false)
+  const selection = useRef(0)
 
-  const load = () => {
-    setLoading(true)
-    api('/api/reports').then(d => {
-      setData(d)
-      if (!period && d.available_months?.length) setPeriod(d.available_months.at(-1))
-    }).catch(e => setError(e.message)).finally(() => setLoading(false))
-  }
-  useEffect(load, [])
+  useEffect(() => {
+    let alive = true
+    api('/api/reports').then(result => {
+      if (!alive) return
+      setData(result)
+      setPeriod(result.analysis_months?.at(-1) || result.items?.[0]?.period || result.available_months?.at(-1) || '')
+    }).catch(e => alive && setError(e.message)).finally(() => alive && setLoading(false))
+    return () => { alive = false }
+  }, [])
+  useEffect(() => {
+    if (!period) return
+    let alive = true
+    setReadiness(null)
+    api(`/api/reports/ai/availability?period=${encodeURIComponent(period)}`)
+      .then(result => alive && setReadiness(result))
+      .catch(e => alive && setReadiness({ available: false, reason: e.message }))
+    const latest = data?.items?.filter(r => r.period === period).sort((a, b) => Number(b.report_type === 'ai_monthly_editor') - Number(a.report_type === 'ai_monthly_editor'))[0]
+    const request = ++selection.current
+    if (latest) api(`/api/reports/${latest.id}`).then(result => { if (alive && request === selection.current) setDetail(result) }).catch(e => alive && setError(e.message))
+    else setDetail(null)
+    return () => { alive = false }
+  }, [period, data])
 
   const generate = async () => {
-    if (!period) return
-    setGenning(true); setError(''); setMsg('')
+    if (generationLock.current || !readiness?.available || !period) return
+    generationLock.current = true; setGenning(true); setError(''); setMsg('')
     try {
-      await api(`/api/reports/generate?period=${period}`, { method: 'POST' })
-      setMsg(`${period} 보고서가 생성되었습니다.`)
-      load()
-    } catch (e) { setError(e.message) } finally { setGenning(false) }
+      const query = new URLSearchParams({ period, analysis_result_id: readiness.analysis_result_id })
+      const report = await api(`/api/reports/ai/generate?${query}`, { method: 'POST' })
+      setDetail(report)
+      const list = await api('/api/reports')
+      setData(list)
+      setMsg(report.reused ? '동일 입력으로 저장된 전문 보고서를 표시합니다.' : '전문 월간 경영 보고서가 저장되었습니다.')
+    } catch (e) { setError(e.message) } finally { generationLock.current = false; setGenning(false) }
   }
-
-  const openDetail = async (id) => {
-    try { setDetail(await api(`/api/reports/${id}`)) } catch (e) { setError(e.message) }
+  const openDetail = async id => {
+    const request = ++selection.current
+    try { const report = await api(`/api/reports/${id}`); if (request === selection.current) setDetail(report) } catch (e) { setError(e.message) }
   }
-
-  const downloadPdf = async (id) => {
+  const downloadPdf = async () => {
     try {
-      const blob = await api(`/api/reports/${id}/pdf`)
+      const blob = await api(`/api/reports/${detail.id}/pdf`)
       const url = URL.createObjectURL(blob)
-      const a = document.createElement('a'); a.href = url; a.download = `report_${id}.pdf`; a.click()
-      URL.revokeObjectURL(url)
+      const a = document.createElement('a'); a.href = url; a.download = `report_${detail.id}.pdf`; a.click(); URL.revokeObjectURL(url)
     } catch (e) { setError(e.message) }
   }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">월간 경영 보고서</h1>
-          <p className="text-xs text-slate-500">등록된 데이터와 분석 결과를 기반으로 자동 생성 · 내부 검토용 문서이며 공식 재무제표가 아닙니다</p>
-        </div>
-        {canWrite && (
-          <div className="flex gap-2 items-center">
-            <select value={period} onChange={e => setPeriod(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-2 text-sm">
-              {(data?.available_months || []).map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-            <button onClick={generate} disabled={genning}
-              className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2 hover:bg-brand-700 disabled:opacity-50">
-              {genning ? '생성 중…' : '보고서 생성'}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {msg && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2 text-sm">{msg}</div>}
-      <ErrorBox error={error} />
-
-      {loading ? <Loading /> : (
-        <div className="grid lg:grid-cols-3 gap-4">
-          <Card className="lg:col-span-1 p-4">
-            <SectionTitle>보고서 목록</SectionTitle>
-            <div className="space-y-2">
-              {(data?.items || []).map(r => (
-                <button key={r.id} onClick={() => openDetail(r.id)}
-                  className={`w-full text-left border rounded-lg p-3 transition-colors ${detail?.id === r.id ? 'border-brand-400 bg-brand-50/50' : 'border-slate-200 hover:border-brand-300'}`}>
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm font-medium text-slate-800">{r.period}</span>
-                    <Badge tone="purple">데모</Badge>
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 line-clamp-2">{r.title}</div>
-                  <div className="text-[11px] text-slate-400 mt-1">{r.created_by} · {r.created_at.slice(0, 16).replace('T', ' ')} · PDF {r.has_pdf ? '✓' : '✗'}</div>
-                </button>
-              ))}
-              {data?.items?.length === 0 && <EmptyState title="생성된 보고서가 없습니다" desc="기간을 선택하고 보고서를 생성하세요." />}
-            </div>
-          </Card>
-
-          <Card className="lg:col-span-2 p-5">
-            {!detail ? <EmptyState title="보고서를 선택하세요" /> : (
-              <>
-                <div className="flex items-start justify-between gap-3 mb-4">
-                  <div>
-                    <h2 className="font-bold text-slate-900">{detail.title}</h2>
-                    <div className="text-xs text-slate-400 mt-0.5">생성 {detail.created_by} · {detail.created_at.slice(0, 16).replace('T', ' ')}</div>
-                  </div>
-                  <button onClick={() => downloadPdf(detail.id)}
-                    className="bg-slate-800 text-white text-xs rounded-lg px-3 py-2 hover:bg-slate-700 shrink-0">
-                    PDF 다운로드
-                  </button>
-                </div>
-                <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg p-3 mb-4">{detail.disclaimer}</div>
-
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-                  {[
-                    ['매출', fmtWon(detail.content?.kpi_summary?.revenue)],
-                    ['영업이익', fmtWon(detail.content?.kpi_summary?.operating_profit)],
-                    ['영업이익률', `${detail.content?.kpi_summary?.op_margin ?? '-'}%`],
-                    ['매출 YoY', `${detail.content?.kpi_summary?.revenue_yoy ?? '-'}%`],
-                  ].map(([l, v]) => (
-                    <div key={l} className="bg-slate-50 rounded-lg p-3">
-                      <div className="text-[11px] text-slate-500">{l}</div>
-                      <div className="text-sm font-bold text-slate-800">{v}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {[
-                  ['주요 뉴스', (detail.content?.top_news || []).map((n, i) => (
-                    <div key={i} className="text-xs text-slate-600 py-1">· [{n.category}/{n.sentiment}] {n.title}</div>))],
-                  ['분석 결과', (detail.content?.analyses || []).map((a, i) => (
-                    <div key={i} className="text-xs text-slate-600 py-1">· [{a.type}] {a.title} — {a.summary.slice(0, 80)}…</div>))],
-                  ['위험 알림', (detail.content?.alerts || []).length ? detail.content.alerts.map((a, i) => (
-                    <div key={i} className="text-xs text-slate-600 py-1">· [{a.severity}] {a.title}</div>)) : <div className="text-xs text-slate-400">없음</div>],
-                  ['의사결정 · 후속 조치', (() => {
-                    const rows = [
-                      ...(detail.content?.decisions || []).map((d, i) => <div key={'d' + i} className="text-xs text-slate-600 py-1">· 결정: {d.title} → {d.status} {d.decision}</div>),
-                      ...(detail.content?.followups || []).map((f, i) => <div key={'f' + i} className="text-xs text-slate-600 py-1">· 후속: {f.title} [{f.status}] {f.assignee}</div>),
-                    ]
-                    return rows.length ? rows : <div className="text-xs text-slate-400">없음</div>
-                  })()],
-                ].map(([title, nodes]) => (
-                  <div key={title} className="mb-4">
-                    <div className="text-xs font-semibold text-slate-600 mb-1">■ {title}</div>
-                    <div className="bg-slate-50 rounded-lg p-3">{nodes}</div>
-                  </div>
-                ))}
-              </>
-            )}
-          </Card>
-        </div>
-      )}
-    </div>
-  )
+  const reports = (data?.items || []).filter(r => r.period === period)
+  return <div className="space-y-3 pb-8">
+    <header className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-xl font-bold text-slate-900">월간 경영 보고서</h1><p className="mt-1 text-sm text-slate-500">핵심 경영 결론과 의사결정, 검증된 자료를 한눈에 확인합니다.</p></div><div className="flex flex-wrap items-center gap-2"><input type="month" aria-label="보고서 대상 월" value={period} disabled={genning} onChange={e => setPeriod(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"/>{canWrite && <button onClick={generate} disabled={genning || !readiness?.available} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-brand-700">{genning ? 'AI 보고서 편집 중…' : '전문 보고서 생성'}</button>}</div></header>
+    <div className="flex flex-wrap justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"><div className="flex items-center gap-3"><span className="text-slate-500">저장된 보고서</span><select aria-label="저장된 보고서 선택" disabled={!reports.length || genning} value={detail?.id || ''} onChange={e => openDetail(e.target.value)} className="max-w-md rounded-md border border-slate-200 px-3 py-2"><option value="" disabled>보고서 없음</option>{reports.map(r => <option key={r.id} value={r.id}>{r.report_type === 'ai_monthly_editor' ? 'AI 전문' : '규칙 기반 데모'} · {r.title} · {r.created_at?.slice(0, 16).replace('T', ' ')}</option>)}</select></div>{detail?.has_pdf && <button onClick={downloadPdf} className="text-brand-700 font-semibold">기존 PDF 다운로드 ↓</button>}</div>
+    <p className="text-xs text-slate-500" role="status">{genning ? '저장된 심층 분석을 월간 보고서로 편집하고 있습니다. 완료까지 잠시 기다려 주세요.' : readiness ? readiness.available ? '생성 준비 완료 · 기존 심층 분석과 당시 저장 자료를 사용합니다. 생성 버튼 클릭 시 AI가 실행됩니다.' : readiness.reason : period ? '생성 가능 여부 확인 중…' : '보고서 대상 월을 선택하세요.'}</p>
+    <ErrorBox error={error}/>{msg && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
+    {loading ? <Loading/> : detail ? <Card className="p-4 lg:p-6">{detail.content?.report_type === 'ai_monthly_editor' && detail.content?.report ? <MonthlyReport detail={detail}/> : <><div className="mb-5 flex justify-between items-center"><h2 className="text-lg font-bold">{detail.title}</h2><Badge tone="purple">기존 규칙 기반 데모</Badge></div><LegacyReportContent detail={detail}/></>}</Card> : <Card className="p-8"><EmptyState title="선택한 월의 보고서가 없습니다" desc="저장된 심층 분석이 있으면 전문 보고서 생성 버튼으로 편집을 시작하세요."/></Card>}
+  </div>
 }

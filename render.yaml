@@ -18,7 +18,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    dockerContext: .
     healthCheckPath: /api/health
     envVars:
       - key: APP_ENV
@@ -31,6 +31,8 @@ services:
         value: "1"
       - key: CORS_ORIGINS
         value: https://dayribbon-web.onrender.com
+      - key: FINANCE_API_BASE_URL
+        value: https://ajb-finance.duckdns.org
       - key: TOKEN_TTL_HOURS
         value: "168"
       - key: AUTO_ANALYSIS_INTERVAL_SEC

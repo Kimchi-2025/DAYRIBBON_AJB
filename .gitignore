@@ -20,3 +20,13 @@ frontend/dist/
 secrets/
 backend/data/*.db
 
+# 개인 검증 자료 및 로컬 데이터
+/docs/validation/
+/demo_data/hanbit_semiconductor/v[1-3]/
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+*.tmp
+*.tmp.*

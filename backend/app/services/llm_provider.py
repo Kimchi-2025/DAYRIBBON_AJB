@@ -163,10 +163,10 @@ def _log_call(db: Session, company_id: int, status: str, *,
                    error=error[:1900], latency_ms=latency_ms))
 
 
-def _chat_completions(payload: dict) -> dict:
+def _chat_completions(payload: dict, *, timeout: int | None = None) -> dict:
     """OpenAI 호환 호출. 실패 시 예외."""
     url = LLM_BASE_URL.rstrip("/") + "/chat/completions"
-    r = httpx.post(url, json=payload, timeout=LLM_TIMEOUT_SEC,
+    r = httpx.post(url, json=payload, timeout=timeout or LLM_TIMEOUT_SEC,
                    headers={"Authorization": f"Bearer {LLM_API_KEY}",
                             "Content-Type": "application/json"})
     r.raise_for_status()

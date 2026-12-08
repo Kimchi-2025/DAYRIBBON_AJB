@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { api, fmtWon } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading, SectionTitle } from '../components/ui'
@@ -21,6 +21,8 @@ export default function Settings() {
   const isAdmin = ['OWNER', 'ADMIN'].includes(user?.role)
   const [tab, setTab] = useState('company')
   const [company, setCompany] = useState(null)
+  const [analysisContext, setAnalysisContext] = useState(null)
+  const [analysisSettings, setAnalysisSettings] = useState(null)
   const [users, setUsers] = useState([])
   const [ns, setNs] = useState(null)
   const [invites, setInvites] = useState([])
@@ -33,14 +35,30 @@ export default function Settings() {
   const [msg, setMsg] = useState('')
   const [loading, setLoading] = useState(true)
   const [verifying, setVerifying] = useState(false)
+  const sourceSummary = useMemo(() => {
+    const groups = new Map()
+    for (const item of analysisContext?.data_sources || []) {
+      const key = `${item.source}:${item.area}`
+      const group = groups.get(key) || { ...item, flags: new Set(), record_count: 0 }
+      group.flags.add(item.generated_data)
+      group.record_count += Number(item.record_count || 0)
+      if (item.status !== 'available') group.status = item.status
+      groups.set(key, group)
+    }
+    return [...groups.values()].map(({ flags, ...item }) => ({
+      ...item,
+      generated_label: flags.size > 1 ? '혼합' : [...flags][0] === null ? '미확인' : [...flags][0] ? '예' : '아니오',
+    }))
+  }, [analysisContext])
 
   const load = () => {
     setLoading(true)
     Promise.all([
       api('/api/company'), api('/api/users'), api('/api/notification-settings'),
-      api('/api/invites'), api('/api/companies/mine'), api('/api/collection/status'),
-    ]).then(([c, u, n, i, m, col]) => {
+      api('/api/invites'), api('/api/companies/mine'), api('/api/collection/status'), api('/api/company/analysis-context'),
+    ]).then(([c, u, n, i, m, col, context]) => {
       setCompany(c); setUsers(u); setNs(n); setInvites(i); setMyCompanies(m); setCollect(col)
+      setAnalysisContext(context); setAnalysisSettings(context.settings)
     }).catch(e => setError(e.message)).finally(() => setLoading(false))
   }
   useEffect(load, [])
@@ -66,6 +84,21 @@ export default function Settings() {
       else setMsg('아직 확인이 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.')
     } catch (err) { setError(err.message) }
     finally { setVerifying(false) }
+  }
+
+  const saveAnalysisSettings = async (e) => {
+    e.preventDefault(); setError(''); setMsg('')
+    const toValues = section => Object.fromEntries(Object.entries(analysisSettings[section] || {}).map(([key, item]) => [key, item.value === '' ? null : Number(item.value)]))
+    try {
+      const context = await api('/api/company/analysis-settings', { method: 'PUT', body: {
+        sub_industry: analysisSettings.sub_industry || '',
+        template_id: analysisSettings.template_id,
+        goals: toValues('goals'), risk_thresholds: toValues('risk_thresholds'),
+        data_preferences: analysisSettings.data_preferences,
+      } })
+      setAnalysisContext(context); setAnalysisSettings(context.settings)
+      setMsg('기업별 분석 설정을 저장했습니다. 분석 파이프라인은 실행하지 않았습니다.')
+    } catch (err) { setError(err.message) }
   }
 
   const changeRole = async (uid, role) => {
@@ -128,6 +161,7 @@ export default function Settings() {
       </div>
 
       {tab === 'company' && company && (
+        <div className="space-y-4">
         <Card className="p-5">
           <form onSubmit={saveCompany} className="grid md:grid-cols-2 gap-4">
             {company.verification_status && (
@@ -193,6 +227,35 @@ export default function Settings() {
             {!canWrite && <div className="md:col-span-2 text-xs text-amber-600">읽기 전용 권한으로는 수정할 수 없습니다.</div>}
           </form>
         </Card>
+        {analysisContext && analysisSettings && <Card className="p-5">
+          <SectionTitle>공통 분석 설정</SectionTitle>
+          <p className="mb-4 text-xs text-slate-500">기업·KPI·AI 분석에서 공통으로 사용할 목표와 데이터 범위입니다. 시연 목표는 산업 표준이나 실제 실적이 아니며, 저장한 데이터 범위 설정은 다음 분석 연동 단계부터 적용됩니다.</p>
+          <form onSubmit={saveAnalysisSettings} className="space-y-4">
+            <label className="block max-w-md text-xs text-slate-500">세부 업종
+              <input type="text" maxLength={100} disabled={!canWrite} value={analysisSettings.sub_industry || ''} placeholder="예: 반도체 패키징 부품 제조" onChange={e => setAnalysisSettings({ ...analysisSettings, sub_industry: e.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50" />
+            </label>
+            <label className="block text-xs text-slate-500">산업 템플릿
+              <select disabled={!canWrite} value={analysisSettings.template_id || ''} onChange={e => setAnalysisSettings({ ...analysisSettings, template_id: e.target.value })} className="mt-1 block w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-50">
+                {[['GENERAL', '산업 공통'], ['MANUFACTURING', '제조업 공통'], ['SEMICONDUCTOR_MANUFACTURING', '반도체 제조 특화']].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+              <span className="mt-1 block">업종 자동 추천: {analysisContext.template.recommended_id} · 저장된 업종: {company.industry || '미설정'}</span>
+            </label>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {Object.entries(analysisSettings.goals).map(([key, goal]) => <label key={key} className="text-xs text-slate-500">{goal.name} ({goal.period === 'monthly' ? '월간' : '현재'})
+                <div className="mt-1 flex items-center gap-2"><input type="number" min="0" step="any" disabled={!canWrite} value={goal.value ?? ''} placeholder="미설정" onChange={e => setAnalysisSettings({ ...analysisSettings, goals: { ...analysisSettings.goals, [key]: { ...goal, value: e.target.value } } })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50" /><span>{goal.unit}</span></div>
+              </label>)}
+              {Object.entries(analysisSettings.risk_thresholds).map(([key, rule]) => <label key={key} className="text-xs text-slate-500">{rule.name} · {rule.direction === 'lte' ? '이하' : '이상'}
+                <div className="mt-1 flex items-center gap-2"><input type="number" min="0" step="any" disabled={!canWrite} value={rule.value ?? ''} placeholder="미설정" onChange={e => setAnalysisSettings({ ...analysisSettings, risk_thresholds: { ...analysisSettings.risk_thresholds, [key]: { ...rule, value: e.target.value } } })} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-50" /><span>{rule.unit}</span></div>
+              </label>)}
+            </div>
+            <div><div className="mb-2 text-xs font-semibold text-slate-700">분석 데이터 범위 선택</div><div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
+              {[["include_internal", "내부 입력 데이터"], ["include_erp", "ERP 데이터(현재 미연결)"], ["include_external", "Finance·뉴스 외부 데이터"], ["allow_generated_data", "시연용 생성 데이터 포함"]].map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" disabled={!canWrite} checked={!!analysisSettings.data_preferences[key]} onChange={e => setAnalysisSettings({ ...analysisSettings, data_preferences: { ...analysisSettings.data_preferences, [key]: e.target.checked } })} />{label}</label>)}
+            </div><p className="mt-2 text-[11px] text-slate-400">선택은 분석 범위 설정이며 외부 API나 ERP 연결을 생성하지 않습니다.</p></div>
+            <div className="flex flex-wrap gap-2 text-[11px] text-slate-500">{sourceSummary.map((item, i) => <span key={`${item.source}-${item.area}-${i}`} className="rounded bg-slate-50 px-2 py-1">{item.source} · {item.area}: {item.status} · 생성 데이터 {item.generated_label}{item.record_count ? ` · ${item.record_count}건` : ''}</span>)}</div>
+            {canWrite && <button className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm text-white hover:bg-brand-700">분석 설정 저장</button>}
+          </form>
+        </Card>}
+        </div>
       )}
 
       {tab === 'users' && (

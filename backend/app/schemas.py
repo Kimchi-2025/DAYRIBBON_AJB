@@ -85,6 +85,16 @@ class CompanyUpdate(BaseModel):
     allow_external_ai: Optional[bool] = None   # 외부 AI(LLM) 분석 전송 옵트인
 
 
+class CompanyAnalysisSettingsUpdate(BaseModel):
+    sub_industry: Optional[str] = Field(default=None, max_length=100)
+    template_id: Optional[Literal[
+        "GENERAL", "MANUFACTURING", "SEMICONDUCTOR_MANUFACTURING"
+    ]] = None
+    goals: dict[str, Optional[float]] = Field(default_factory=dict)
+    risk_thresholds: dict[str, Optional[float]] = Field(default_factory=dict)
+    data_preferences: dict[str, bool] = Field(default_factory=dict)
+
+
 class UserUpdate(BaseModel):
     name: Optional[str] = None
     role: Optional[str] = None

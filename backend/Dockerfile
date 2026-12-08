@@ -7,12 +7,13 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-nanum \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app ./app
-COPY alembic.ini ./
-COPY alembic ./alembic
+COPY backend/app ./app
+COPY backend/alembic.ini ./
+COPY backend/alembic ./alembic
+COPY demo_data/hanbit_semiconductor/v4 /demo_data/hanbit_semiconductor/v4
 
 ENV DATABASE_URL=sqlite:////data/dayribbon.db \
     SEED_DEMO=0 \

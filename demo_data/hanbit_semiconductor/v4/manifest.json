@@ -1,0 +1,1401 @@
+{
+  "as_of_date": "2026-12-02",
+  "company_key": "dayribbon-demo-hanbit-semiconductor",
+  "company_name": "(데모) 한빛세미텍",
+  "data_period": {
+    "forecast_from": "2026-12-02",
+    "forecast_to": "2027-03-03",
+    "historical_from": "2026-06-01",
+    "historical_to": "2026-11-30"
+  },
+  "dataset_id": "dayribbon-hanbit-erp-demo",
+  "datasets": [
+    {
+      "area_key": "orders",
+      "assumption_or_relationship": "기존 제품명만 사용",
+      "currency": null,
+      "dataset_id": "products",
+      "fields": [
+        "product_id",
+        "product_name",
+        "reference_only",
+        "unit"
+      ],
+      "file": "sales.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "product_id",
+        "product_name",
+        "reference_only",
+        "unit"
+      ],
+      "record_count": 3,
+      "records_key": "products",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "orders",
+      "assumption_or_relationship": "기존 거래처명만 사용",
+      "currency": null,
+      "dataset_id": "customers",
+      "fields": [
+        "country_code",
+        "customer_id",
+        "customer_name",
+        "reference_only"
+      ],
+      "file": "sales.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "country_code",
+        "customer_id",
+        "customer_name",
+        "reference_only"
+      ],
+      "record_count": 5,
+      "records_key": "customers",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "customer"
+    },
+    {
+      "area_key": "orders",
+      "assumption_or_relationship": "주문 시점과 매출 인식 시점을 동일시하지 않음",
+      "currency": null,
+      "dataset_id": "orders",
+      "fields": [
+        "order_id",
+        "customer_id",
+        "order_date",
+        "currency",
+        "total_amount",
+        "status",
+        "confirmed",
+        "promised_delivery_date"
+      ],
+      "file": "sales.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-03",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount_krw",
+        "confirmation_date",
+        "confirmed",
+        "country_code",
+        "currency",
+        "customer_id",
+        "customer_name",
+        "expected_confirmation_date",
+        "fx_rate",
+        "order_date",
+        "order_id",
+        "payment_terms_days",
+        "promised_delivery_date",
+        "scenario_status",
+        "status",
+        "total_amount"
+      ],
+      "record_count": 46,
+      "records_key": "orders",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW 또는 계약 통화"
+    },
+    {
+      "area_key": "orders",
+      "assumption_or_relationship": "주문 수량·납품 수량·잔량 검증",
+      "currency": null,
+      "dataset_id": "order_lines",
+      "fields": [
+        "order_line_id",
+        "order_id",
+        "product_id",
+        "ordered_qty",
+        "delivered_qty",
+        "remaining_qty",
+        "unit_price",
+        "currency"
+      ],
+      "file": "sales.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount_krw",
+        "currency",
+        "delivered_qty",
+        "fx_rate",
+        "line_amount",
+        "order_id",
+        "order_line_id",
+        "ordered_qty",
+        "product_id",
+        "product_name",
+        "remaining_qty",
+        "scenario_status",
+        "unit",
+        "unit_price"
+      ],
+      "record_count": 69,
+      "records_key": "order_lines",
+      "related_datasets": [
+        "orders",
+        "products",
+        "deliveries",
+        "production_plans"
+      ],
+      "source": "ERP",
+      "unit": "unit / currency"
+    },
+    {
+      "area_key": "orders",
+      "assumption_or_relationship": "납품 수량은 주문 수량 이하",
+      "currency": null,
+      "dataset_id": "deliveries",
+      "fields": [
+        "delivered_qty",
+        "delivery_date",
+        "delivery_id",
+        "order_id",
+        "order_line_id",
+        "status"
+      ],
+      "file": "sales.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "delivered_qty",
+        "delivery_date",
+        "delivery_id",
+        "order_id",
+        "order_line_id",
+        "status"
+      ],
+      "record_count": 30,
+      "records_key": "deliveries",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "모두 시연용",
+      "currency": null,
+      "dataset_id": "suppliers",
+      "fields": [
+        "country",
+        "demo_only",
+        "supplier_id",
+        "supplier_name"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "country",
+        "demo_only",
+        "supplier_id",
+        "supplier_name"
+      ],
+      "record_count": 4,
+      "records_key": "suppliers",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "supplier"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "단위·단가 가정은 시연용",
+      "currency": null,
+      "dataset_id": "materials",
+      "fields": [
+        "assumption_note",
+        "consumption_unit",
+        "demo_standard_unit_cost_krw",
+        "material_id",
+        "material_name",
+        "purchase_pack_size",
+        "purchase_pack_unit",
+        "supplier_id",
+        "supplier_lead_days",
+        "unit",
+        "unit_conversion_note"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "assumption_note",
+        "consumption_unit",
+        "demo_standard_unit_cost_krw",
+        "material_id",
+        "material_name",
+        "purchase_pack_size",
+        "purchase_pack_unit",
+        "supplier_id",
+        "supplier_lead_days",
+        "unit",
+        "unit_conversion_note"
+      ],
+      "record_count": 3,
+      "records_key": "materials",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "현재고-예약=가용재고",
+      "currency": null,
+      "dataset_id": "inventory",
+      "fields": [
+        "material_id",
+        "as_of",
+        "on_hand_qty",
+        "reserved_qty",
+        "available_qty",
+        "safety_stock_qty",
+        "unit",
+        "reorder_lead_days"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-12-02",
+        "to": "2026-12-02"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "as_of",
+        "available_qty",
+        "current_shortage_qty",
+        "material_id",
+        "material_name",
+        "on_hand_qty",
+        "reorder_lead_days",
+        "reserved_qty",
+        "safety_stock_qty",
+        "unit",
+        "valuation_unit_cost_krw"
+      ],
+      "record_count": 3,
+      "records_key": "inventory",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "material unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "가정값이며 실제 반도체 공정 규격 아님",
+      "currency": null,
+      "dataset_id": "bom",
+      "fields": [
+        "assumption_note",
+        "bom_id",
+        "effective_from",
+        "material_id",
+        "material_name",
+        "material_unit",
+        "product_id",
+        "product_name",
+        "usage_per_1000_products"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "assumption_note",
+        "bom_id",
+        "effective_from",
+        "material_id",
+        "material_name",
+        "material_unit",
+        "product_id",
+        "product_name",
+        "usage_per_1000_products"
+      ],
+      "record_count": 9,
+      "records_key": "bom",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "material unit / 1,000 products"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "과거 발주와 미래 발주 분리",
+      "currency": null,
+      "dataset_id": "purchase_orders",
+      "fields": [
+        "amount_krw",
+        "currency",
+        "material_id",
+        "material_name",
+        "order_date",
+        "ordered_qty",
+        "purchase_order_id",
+        "scenario_status",
+        "status",
+        "supplier_id",
+        "unit",
+        "unit_price"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount_contract_currency",
+        "amount_krw",
+        "applied_fx_rate",
+        "currency",
+        "expected_receipt_date",
+        "forecast_cash_included",
+        "material_id",
+        "material_name",
+        "order_date",
+        "ordered_qty",
+        "payment_due_date",
+        "payment_terms",
+        "purchase_order_id",
+        "scenario_status",
+        "status",
+        "supplier_id",
+        "unit",
+        "unit_price"
+      ],
+      "record_count": 21,
+      "records_key": "purchase_orders",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW / contract currency"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "입고는 발주 수량 이하",
+      "currency": null,
+      "dataset_id": "receipts",
+      "fields": [
+        "material_id",
+        "purchase_order_id",
+        "receipt_id",
+        "status",
+        "unit"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "expected_date",
+        "expected_qty",
+        "material_id",
+        "purchase_order_id",
+        "receipt_id",
+        "received_date",
+        "received_qty",
+        "status",
+        "unit"
+      ],
+      "record_count": 21,
+      "records_key": "receipts",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "material unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "이동 이력 재계산 기준",
+      "currency": null,
+      "dataset_id": "inventory_opening",
+      "fields": [
+        "as_of",
+        "material_id",
+        "opening_qty",
+        "scenario_status",
+        "unit"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "as_of",
+        "material_id",
+        "opening_qty",
+        "scenario_status",
+        "unit"
+      ],
+      "record_count": 3,
+      "records_key": "inventory_opening",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "material unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "기초+입고-소비=기준일 현재고",
+      "currency": null,
+      "dataset_id": "inventory_movements",
+      "fields": [
+        "date",
+        "material_id",
+        "movement_id",
+        "movement_type",
+        "quantity",
+        "scenario_status",
+        "source_id",
+        "source_type",
+        "unit"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "date",
+        "material_id",
+        "movement_id",
+        "movement_type",
+        "quantity",
+        "scenario_status",
+        "source_id",
+        "source_type",
+        "unit"
+      ],
+      "record_count": 39,
+      "records_key": "inventory_movements",
+      "related_datasets": [
+        "inventory_opening",
+        "receipts",
+        "production_history",
+        "bom"
+      ],
+      "source": "ERP",
+      "unit": "material unit"
+    },
+    {
+      "area_key": "purchasing_inventory_bom",
+      "assumption_or_relationship": "Generated demo data",
+      "currency": null,
+      "dataset_id": "production_material_requirements",
+      "fields": [
+        "material_id",
+        "observation_type",
+        "plan_id",
+        "product_id",
+        "required_qty",
+        "requirement_id",
+        "reservation_basis",
+        "reserved_qty",
+        "scenario_status",
+        "unit",
+        "work_order_id"
+      ],
+      "file": "procurement.json",
+      "generated_data": true,
+      "observation_type": "calculated",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "material_id",
+        "observation_type",
+        "plan_id",
+        "product_id",
+        "required_qty",
+        "requirement_id",
+        "reservation_basis",
+        "reserved_qty",
+        "scenario_status",
+        "unit",
+        "work_order_id"
+      ],
+      "record_count": 117,
+      "records_key": "production_material_requirements",
+      "related_datasets": [
+        "production_plans",
+        "bom",
+        "inventory"
+      ],
+      "source": "ERP",
+      "unit": "mixed"
+    },
+    {
+      "area_key": "production_quality_delivery",
+      "assumption_or_relationship": "양품+불량=생산량",
+      "currency": null,
+      "dataset_id": "production_history",
+      "fields": [
+        "defect_qty",
+        "good_qty",
+        "period",
+        "planned_qty",
+        "produced_qty",
+        "product_id",
+        "product_name",
+        "production_record_id",
+        "scenario_status",
+        "unit",
+        "work_order_id"
+      ],
+      "file": "production.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06",
+        "to": "2026-11"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "defect_qty",
+        "good_qty",
+        "period",
+        "planned_qty",
+        "produced_qty",
+        "product_id",
+        "product_name",
+        "production_record_id",
+        "scenario_status",
+        "unit",
+        "work_order_id"
+      ],
+      "record_count": 18,
+      "records_key": "production_history",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "production_quality_delivery",
+      "assumption_or_relationship": "제품별 계획과 주문 연결",
+      "currency": null,
+      "dataset_id": "production_plans",
+      "fields": [
+        "plan_id",
+        "week_start",
+        "product_id",
+        "planned_qty",
+        "work_order_id",
+        "linked_order_line_id"
+      ],
+      "file": "production.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-12-07",
+        "to": "2027-03-01"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "linked_order_line_id",
+        "plan_id",
+        "planned_completion_date",
+        "planned_qty",
+        "product_id",
+        "product_name",
+        "scenario_status",
+        "unit",
+        "week_start",
+        "work_order_id"
+      ],
+      "record_count": 39,
+      "records_key": "production_plans",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "production_quality_delivery",
+      "assumption_or_relationship": "제품·주문·BOM 연결",
+      "currency": null,
+      "dataset_id": "work_orders",
+      "fields": [
+        "bom_id",
+        "planned_qty",
+        "product_id",
+        "scenario_status",
+        "work_order_id"
+      ],
+      "file": "production.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "bom_id",
+        "linked_order_line_id",
+        "order_line_ids",
+        "period",
+        "plan_id",
+        "planned_completion_date",
+        "planned_qty",
+        "produced_qty",
+        "product_id",
+        "product_name",
+        "scenario_status",
+        "status",
+        "week_start",
+        "work_order_id"
+      ],
+      "record_count": 57,
+      "records_key": "work_orders",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "production_quality_delivery",
+      "assumption_or_relationship": "재작업은 불량의 부분집합",
+      "currency": null,
+      "dataset_id": "quality_records",
+      "fields": [
+        "defect_qty",
+        "good_qty",
+        "period",
+        "produced_qty",
+        "product_id",
+        "quality_record_id",
+        "rework_qty",
+        "scenario_status",
+        "scrap_qty"
+      ],
+      "file": "production.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "defect_qty",
+        "good_qty",
+        "period",
+        "produced_qty",
+        "product_id",
+        "quality_record_id",
+        "rework_qty",
+        "scenario_status",
+        "scrap_qty"
+      ],
+      "record_count": 18,
+      "records_key": "quality_records",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "unit"
+    },
+    {
+      "area_key": "production_quality_delivery",
+      "assumption_or_relationship": "고빈도 센서 데이터 아님",
+      "currency": null,
+      "dataset_id": "equipment_utilization",
+      "fields": [
+        "downtime_hours",
+        "equipment_group",
+        "equipment_record_id",
+        "period",
+        "planned_hours",
+        "product_id",
+        "run_hours",
+        "scenario_status"
+      ],
+      "file": "production.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "downtime_hours",
+        "equipment_group",
+        "equipment_record_id",
+        "period",
+        "planned_hours",
+        "product_id",
+        "run_hours",
+        "scenario_status"
+      ],
+      "record_count": 18,
+      "records_key": "equipment_utilization",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "hour"
+    },
+    {
+      "area_key": "cash_flow",
+      "assumption_or_relationship": "거래 기준일 계좌 잔액, restricted balance 제외",
+      "currency": "KRW",
+      "dataset_id": "cash_accounts",
+      "fields": [
+        "account_id",
+        "account_name",
+        "as_of",
+        "available_balance",
+        "book_balance",
+        "currency",
+        "generated_data",
+        "restricted_balance"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-12-02",
+        "to": "2026-12-02"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "account_id",
+        "account_name",
+        "as_of",
+        "available_balance",
+        "book_balance",
+        "currency",
+        "generated_data",
+        "restricted_balance"
+      ],
+      "record_count": 1,
+      "records_key": "cash_accounts",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "cash_flow",
+      "assumption_or_relationship": "13주 forecast의 단일 집계 원천. 연결 문서 금액을 다시 더하지 않음",
+      "currency": "KRW",
+      "dataset_id": "cash_flow_events",
+      "fields": [
+        "cash_event_id",
+        "date",
+        "direction",
+        "transaction_type",
+        "amount",
+        "currency",
+        "source_type",
+        "source_id",
+        "aggregation_key"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-12-10",
+        "to": "2027-03-01"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "aggregation_key",
+        "amount",
+        "amount_krw",
+        "cash_event_id",
+        "confirmed",
+        "currency",
+        "date",
+        "direction",
+        "forecast_included",
+        "note",
+        "scenario_status",
+        "source_id",
+        "source_type",
+        "transaction_type"
+      ],
+      "record_count": 23,
+      "records_key": "cash_flow_events",
+      "related_datasets": [
+        "receivables",
+        "payables",
+        "debt_schedules",
+        "scheduled_obligations",
+        "capex_plans"
+      ],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "cash_flow",
+      "assumption_or_relationship": "cash_flow_events에 1회 반영",
+      "currency": "KRW",
+      "dataset_id": "scheduled_obligations",
+      "fields": [
+        "amount",
+        "currency",
+        "due_date",
+        "obligation_id",
+        "obligation_type"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount",
+        "currency",
+        "due_date",
+        "exclude_from_expense_sum",
+        "obligation_id",
+        "obligation_type",
+        "overlap_group",
+        "scenario_status",
+        "status"
+      ],
+      "record_count": 7,
+      "records_key": "scheduled_obligations",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "cash_flow",
+      "assumption_or_relationship": "현금·채권·재고·고정자산·부채·자본 균형 확인",
+      "currency": "KRW",
+      "dataset_id": "balance_sheet_supplement",
+      "fields": [
+        "accounts_payable_krw",
+        "accounts_receivable_krw",
+        "accrued_payroll_krw",
+        "as_of",
+        "cash_krw",
+        "equity_krw",
+        "fixed_assets_net_krw",
+        "generated_data",
+        "inventory_value_krw",
+        "loan_principal_krw",
+        "other_accruals_krw",
+        "total_assets_krw",
+        "total_liabilities_and_equity_krw"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "accounts_payable_krw",
+        "accounts_receivable_krw",
+        "accrued_payroll_krw",
+        "as_of",
+        "cash_krw",
+        "equity_krw",
+        "fixed_assets_net_krw",
+        "generated_data",
+        "inventory_value_krw",
+        "loan_principal_krw",
+        "other_accruals_krw",
+        "total_assets_krw",
+        "total_liabilities_and_equity_krw"
+      ],
+      "record_count": 1,
+      "records_key": "balance_sheet_supplement",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "cash_flow",
+      "assumption_or_relationship": "내부 영업이익 참조 + 시연 금융비용·세금으로 계산",
+      "currency": "KRW",
+      "dataset_id": "income_statement_supplement",
+      "fields": [
+        "calculation_basis",
+        "exclude_internal_revenue_and_operating_profit_from_reaggregation",
+        "generated_data",
+        "income_tax_demo_krw",
+        "interest_expense_demo_krw",
+        "internal_financial_record_id",
+        "internal_operating_profit_reference_krw",
+        "internal_revenue_reference_krw",
+        "net_income_calculated_krw",
+        "other_nonoperating_income_demo_krw",
+        "period",
+        "source_categories"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "calculated",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "calculation_basis",
+        "exclude_internal_revenue_and_operating_profit_from_reaggregation",
+        "generated_data",
+        "income_tax_demo_krw",
+        "interest_expense_demo_krw",
+        "internal_financial_record_id",
+        "internal_operating_profit_reference_krw",
+        "internal_revenue_reference_krw",
+        "net_income_calculated_krw",
+        "other_nonoperating_income_demo_krw",
+        "period",
+        "source_categories"
+      ],
+      "record_count": 1,
+      "records_key": "income_statement_supplement",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "lending_receivables_payables",
+      "assumption_or_relationship": "원금 잔액과 약정 조건",
+      "currency": "KRW",
+      "dataset_id": "loan_contracts",
+      "fields": [
+        "annual_rate_pct",
+        "currency",
+        "demo_only",
+        "lender",
+        "loan_id",
+        "maturity_date",
+        "original_principal",
+        "outstanding_principal",
+        "rate_type"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "annual_rate_pct",
+        "currency",
+        "demo_only",
+        "lender",
+        "loan_id",
+        "maturity_date",
+        "original_principal",
+        "outstanding_principal",
+        "rate_type"
+      ],
+      "record_count": 1,
+      "records_key": "loan_contracts",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "lending_receivables_payables",
+      "assumption_or_relationship": "원금과 이자를 분리",
+      "currency": "KRW",
+      "dataset_id": "debt_schedules",
+      "fields": [
+        "currency",
+        "due_date",
+        "interest_due",
+        "loan_id",
+        "principal_after",
+        "principal_before",
+        "principal_due",
+        "scenario_status",
+        "schedule_id"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "currency",
+        "due_date",
+        "interest_due",
+        "loan_id",
+        "principal_after",
+        "principal_before",
+        "principal_due",
+        "scenario_status",
+        "schedule_id"
+      ],
+      "record_count": 1,
+      "records_key": "debt_schedules",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "lending_receivables_payables",
+      "assumption_or_relationship": "회수 일정과 주문 원천을 연결",
+      "currency": "KRW",
+      "dataset_id": "receivables",
+      "fields": [
+        "confirmed",
+        "currency",
+        "customer_id",
+        "customer_name",
+        "due_date",
+        "invoice_amount",
+        "invoice_date",
+        "invoice_id",
+        "remaining_amount",
+        "source_order_id",
+        "status"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "confirmed",
+        "currency",
+        "customer_id",
+        "customer_name",
+        "due_date",
+        "invoice_amount",
+        "invoice_date",
+        "invoice_id",
+        "remaining_amount",
+        "source_order_id",
+        "status"
+      ],
+      "record_count": 6,
+      "records_key": "receivables",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "lending_receivables_payables",
+      "assumption_or_relationship": "지급 일정과 발주 원천을 연결",
+      "currency": "KRW",
+      "dataset_id": "payables",
+      "fields": [
+        "bill_amount",
+        "bill_id",
+        "confirmed",
+        "currency",
+        "due_date",
+        "invoice_date",
+        "remaining_amount",
+        "status",
+        "supplier_id"
+      ],
+      "file": "finance.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "bill_amount",
+        "bill_id",
+        "confirmed",
+        "currency",
+        "due_date",
+        "invoice_date",
+        "overlap_group",
+        "purchase_order_id",
+        "remaining_amount",
+        "status",
+        "supplier_id"
+      ],
+      "record_count": 8,
+      "records_key": "payables",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    },
+    {
+      "area_key": "lending_receivables_payables",
+      "assumption_or_relationship": "환율 미조회; KRW 환산 미포함",
+      "currency": null,
+      "dataset_id": "foreign_exposures",
+      "fields": [
+        "amount_contract_currency",
+        "applied_fx_rate",
+        "contract_currency",
+        "counterparty",
+        "expected_invoice_date",
+        "expected_settlement_date",
+        "exposure_id",
+        "exposure_type",
+        "hedge_status",
+        "included_in_krw_cash_forecast",
+        "status",
+        "valuation_krw"
+      ],
+      "file": "foreign_exposure.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount_contract_currency",
+        "applied_fx_rate",
+        "contract_currency",
+        "counterparty",
+        "customer_id",
+        "expected_invoice_date",
+        "expected_settlement_date",
+        "exposure_id",
+        "exposure_type",
+        "hedge_status",
+        "included_in_krw_cash_forecast",
+        "material_id",
+        "purchase_order_id",
+        "source_order_id",
+        "status",
+        "valuation_krw"
+      ],
+      "record_count": 2,
+      "records_key": "foreign_exposures",
+      "related_datasets": [
+        "orders",
+        "purchase_orders"
+      ],
+      "source": "ERP",
+      "unit": "USD / contract currency"
+    },
+    {
+      "area_key": "workforce_equipment",
+      "assumption_or_relationship": "개인 식별정보 없음",
+      "currency": null,
+      "dataset_id": "departments",
+      "fields": [
+        "department_id",
+        "department_name",
+        "headcount"
+      ],
+      "file": "people_capex.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "department_id",
+        "department_name",
+        "headcount"
+      ],
+      "record_count": 5,
+      "records_key": "departments",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "person"
+    },
+    {
+      "area_key": "workforce_equipment",
+      "assumption_or_relationship": "기존 financial_monthly 인건비와 중복 합산 금지",
+      "currency": null,
+      "dataset_id": "labor_summaries",
+      "fields": [
+        "accounting_scope",
+        "department_id",
+        "department_name",
+        "exclude_from_internal_financial_sum",
+        "exclude_from_total_cost",
+        "headcount",
+        "labor_cost_krw",
+        "overlap_group",
+        "overtime_hours",
+        "period",
+        "regular_hours"
+      ],
+      "file": "people_capex.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "accounting_scope",
+        "department_id",
+        "department_name",
+        "exclude_from_internal_financial_sum",
+        "exclude_from_total_cost",
+        "headcount",
+        "labor_cost_krw",
+        "overlap_group",
+        "overtime_hours",
+        "period",
+        "regular_hours"
+      ],
+      "record_count": 30,
+      "records_key": "labor_summaries",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "hour / KRW"
+    },
+    {
+      "area_key": "workforce_equipment",
+      "assumption_or_relationship": "현금 유출 이벤트에 연결",
+      "currency": "KRW",
+      "dataset_id": "capex_plans",
+      "fields": [
+        "amount_krw",
+        "capex_id",
+        "decision_required",
+        "description",
+        "planned_date",
+        "scenario_status",
+        "status"
+      ],
+      "file": "people_capex.json",
+      "generated_data": true,
+      "observation_type": "observed",
+      "period": {
+        "from": "2026-06-01",
+        "to": "2027-03-03"
+      },
+      "provider": "demo_erp",
+      "real_erp_replacement_fields": [
+        "amount_krw",
+        "capex_id",
+        "decision_required",
+        "description",
+        "planned_date",
+        "scenario_status",
+        "status"
+      ],
+      "record_count": 1,
+      "records_key": "capex_plans",
+      "related_datasets": [],
+      "source": "ERP",
+      "unit": "KRW"
+    }
+  ],
+  "demo_mode_only": true,
+  "files": {
+    "finance.json": {
+      "bytes": 20609,
+      "sha256": "8e7815ab33022f7197c84ef3133cc7cd567ecb807d67301c504e400b47dc4e15"
+    },
+    "foreign_exposure.json": {
+      "bytes": 1188,
+      "sha256": "08daf9a748476fe5fa2fc9b1f2f345c60456b3eaf005712db7edb53bf7ae1625"
+    },
+    "people_capex.json": {
+      "bytes": 13299,
+      "sha256": "5e2507ac94d6c5ebf44110bce7e4127552f697ed1a720b762237f959164a8fe8"
+    },
+    "procurement.json": {
+      "bytes": 83794,
+      "sha256": "9864ef3b9e23b14a77fcddb7df987d553568ae6e358f50f9dd5870272c972515"
+    },
+    "production.json": {
+      "bytes": 55979,
+      "sha256": "b1419b9dff2236ee89a6868a221384dcb9d8154635479bdc1b2ce87921d9f615"
+    },
+    "sales.json": {
+      "bytes": 59982,
+      "sha256": "82531cdfaff6324baa1f69281a03dea3c9dd5b34c7aef7a8f29d47cfa426ecde"
+    }
+  },
+  "generated_data": true,
+  "generation_assumptions": [
+    "모든 신규 ERP 행은 시연용 생성 데이터이며 실ERP 원천이 아니다.",
+    "월별 주문액·BOM·재고·납기·비용은 기존 기업 규모에 맞춘 가정이다.",
+    "2026-12-02 이후 날짜는 예정·확정 주문·계획·추정 시나리오다.",
+    "BOM lot/수량 및 단가는 실반도체 공정 규격이나 시장가격 검증값이 아니다.",
+    "KRW cash_flow_events만 현금흐름에 집계하며 각 이벤트는 연결 문서를 한 번만 참조한다.",
+    "labor_summaries는 내부 financial_monthly labor_cost에 중복 합산하지 않는다.",
+    "외화 노출은 Finance API 환율 미조회 상태이며 KRW 현금흐름·외화 시계열에 가짜 환율을 만들지 않는다."
+  ],
+  "internal_reference": {
+    "company_id": 1,
+    "company_name": "(데모) 한빛세미텍",
+    "financial_record_id": 23,
+    "month": "2026-11",
+    "operating_profit_krw": 599458797,
+    "revenue_krw": 9991019699
+  },
+  "package_sha256": "e41c5161e07e3784578395cb015302831d8de33e9c3c61ac51711d9b6e42d007",
+  "provider": "demo_erp",
+  "random_seed": 20261202,
+  "source": "ERP",
+  "target_company_id": 1,
+  "version": "4.0.0"
+}

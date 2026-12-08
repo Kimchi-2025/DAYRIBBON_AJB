@@ -685,7 +685,9 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
     }).catch(() => {if (active) setMarketErrors(previous => [...new Set([...previous, 'catalog'])]);});
     financeApi.indicators().then(data => {
       if (!active) return;
-      if (Array.isArray(data?.indicators)) setIndicators(data.indicators.filter(row => row && row.indicator_id));
+      if (Array.isArray(data?.indicators)) setIndicators(data.indicators.filter(row =>
+        row && row.indicator_id && row.data_type !== 'trade'
+        && row.data_category !== 'trade' && row.source !== 'Korea Customs Service'));
       else setIndicatorError('경제지표 목록 응답을 확인할 수 없습니다.');
     }).catch(() => {if (active) setIndicatorError('경제지표 목록을 조회하지 못했습니다.');});
     return () => {active = false;};

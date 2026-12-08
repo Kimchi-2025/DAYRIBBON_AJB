@@ -1,0 +1,481 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api, fmtDate, fmtNum, fmtWon } from '../api'
+import { Card, ErrorBox, Loading } from './ui'
+import './StrategyMeetingRoom.css'
+
+const BASE = '/api/strategy-meetings'
+const questionsPath = id => BASE + '/analyses/' + id + '/questions'
+const paths = {
+  advisor: 'M3 5h18v12H9l-6 4V5Zm4 8 4-4 3 2 3-3',
+  plus: 'M12 5v14M5 12h14',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  send: 'M12 19V5m-6 6 6-6 6 6',
+  history: 'M3 11a9 9 0 1 1 2 7m-2-12v5h5m4-4v5l3 2',
+  copy: 'M9 9h11v11H9zM15 5V4H4v11h1',
+}
+function Icon({ name }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>
+}
+
+const priority = value => String(value).replace(/\b(high|medium|low|critical)\b/gi,
+  word => ({ high: '높음', medium: '보통', low: '낮음', critical: '긴급' })[word.toLowerCase()])
+const period = value => {
+  if (typeof value === 'string') return value.slice(0, 7)
+  const from = value?.from?.slice(0, 7)
+  const to = value?.to?.slice(0, 7)
+  return from && to && from !== to ? [from, to].join(' ~ ') : from || to || '미저장'
+}
+
+function analysisItems(analysis) {
+  return [...(analysis?.key_issues || []), ...(analysis?.strategies || []),
+    ...(analysis?.executive_summary?.key_kpis || []), ...(analysis?.outlook || [])]
+}
+
+function evidenceIndex(analysis) {
+  const index = new Map()
+  for (const item of analysisItems(analysis)) {
+    for (const id of item.evidence_ids || []) {
+      if (!index.has(id) && (item.title || item.name)) index.set(id, item.title || item.name)
+    }
+  }
+  return index
+}
+
+function Markdown({ source, evidence }) {
+  const cited = new Map()
+  const ids = [...evidence.keys()].sort((a, b) => b.length - a.length)
+  const pattern = ids.length ? new RegExp('(?<![\\w:-])('
+    + ids.map(id => id.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&')).join('|') + ')(?![\\w:-])', 'g') : null
+  const withEvidence = value => (pattern ? value.split(pattern) : [value]).map((part, i) => {
+    if (!evidence.has(part)) return part
+    if (!cited.has(part)) cited.set(part, cited.size + 1)
+    return <sup key={i} title={part} className="strategy-room__citation">[{cited.get(part)}]</sup>
+  })
+  const inline = value => value.split(/(\*\*[^*]+\*\*|\x60[^\x60]+\x60|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g).map((part, i) => {
+    if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i}>{withEvidence(part.slice(2, -2))}</strong>
+    if (/^\x60[^\x60]+\x60$/.test(part)) return <code key={i}>{withEvidence(part.slice(1, -1))}</code>
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/)
+    return link ? <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>
+      : <span key={i}>{withEvidence(part)}</span>
+  })
+  const lines = source.split(/\r?\n/)
+  const heading = /^#{1,6}\s+(.+)/
+  const bullet = /^\s*[-*+]\s+/
+  const numbered = /^\s*(\d+)[.)]\s+/
+  const fence = /^\s*\x60{3}/
+  const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
+  const tableAt = i => lines[i]?.includes('|') && lines[i + 1]?.includes('|')
+    && cells(lines[i + 1]).every(cell => /^:?-{3,}:?$/.test(cell))
+  const blocks = []
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i]
+    const key = i++
+    if (!line.trim()) continue
+    if (fence.test(line)) {
+      const code = []
+      while (i < lines.length && !fence.test(lines[i])) code.push(lines[i++])
+      if (i < lines.length) i++
+      blocks.push(<pre key={key}><code>{code.join('\n')}</code></pre>)
+    } else if (tableAt(key)) {
+      i++
+      const rows = []
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(cells(lines[i++]))
+      blocks.push(<div key={key} className="strategy-room__table"><table>
+        <thead><tr>{cells(line).map((cell, column) => <th key={column} scope="col">{inline(cell)}</th>)}</tr></thead>
+        <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>{inline(cell)}</td>)}</tr>)}</tbody>
+      </table></div>)
+    } else if (heading.test(line)) {
+      const Tag = line.startsWith('###') ? 'h5' : 'h4'
+      blocks.push(<Tag key={key}>{inline(line.match(heading)[1])}</Tag>)
+    } else if (bullet.test(line) || numbered.test(line)) {
+      const ordered = numbered.test(line)
+      const marker = ordered ? numbered : bullet
+      const Tag = ordered ? 'ol' : 'ul'
+      const items = [line.replace(marker, '')]
+      while (i < lines.length && marker.test(lines[i])) items.push(lines[i++].replace(marker, ''))
+      blocks.push(<Tag key={key} start={ordered ? Number(line.match(numbered)[1]) : undefined}>{items.map((item, j) => <li key={j}>{inline(item)}</li>)}</Tag>)
+    } else {
+      const paragraph = [line]
+      while (i < lines.length && lines[i].trim() && !heading.test(lines[i]) && !bullet.test(lines[i])
+        && !numbered.test(lines[i]) && !fence.test(lines[i]) && !tableAt(i)) paragraph.push(lines[i++])
+      blocks.push(<p key={key}>{inline(paragraph.join('\n'))}</p>)
+    }
+  }
+  return <div className="strategy-room__markdown">
+    {blocks}
+    {cited.size > 0 && <details className="strategy-room__evidence">
+      <summary>연결된 분석 근거 {cited.size}건</summary>
+      {[...cited].map(([id, number]) => <div key={id}><strong>[{number}] {evidence.get(id)}</strong><code>{id}</code></div>)}
+    </details>}
+  </div>
+}
+
+function Answer({ content, evidence }) {
+  const [copyStatus, setCopyStatus] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopyStatus('복사 완료')
+    } catch {
+      setCopyStatus('텍스트를 선택해 복사해주세요.')
+    }
+  }
+  return <>
+    <Markdown source={content} evidence={evidence}/>
+    <div className="strategy-room__copy">
+      <button type="button" onClick={copy}><Icon name="copy"/> 답변 복사</button>
+      <span role="status">{copyStatus}</span>
+    </div>
+  </>
+}
+
+function AttachedSimulations({ items }) {
+  if (!items?.length) return null
+  const summaries = {
+    cash: ['자금 및 투자', 'minimum', '최저 현금'],
+    inventory: ['재고 및 공급망', 'maximum_shortage', '최대 부족량'],
+    external: ['외부환경 위험', 'net', '순 손익 영향'],
+  }
+  return <section className="strategy-room__simulations" aria-label="첨부된 시뮬레이션">
+    {items.map(item => {
+      const [title, key, label] = summaries[item.kind]
+      const format = v => v == null ? '자료 없음' : item.unit === 'KRW' ? fmtWon(v) : fmtNum(v) + ' ' + item.unit
+      return <article key={item.simulation_id}>
+        <strong>{title} · 시뮬레이션 #{item.simulation_id}</strong>
+        <p>기준일 {item.as_of}{item.end ? ' · 전망 종료 ' + item.end : item.months ? ' · ' + item.months + '개월' : ''}
+          {item.generated_data ? ' · 시연 데이터' : ''}</p>
+        <p>{label} · 기준 {format(item.baseline?.[key])} → 변경 {format(item.changed?.[key])}</p>
+        <Link className="strategy-room__text-button" to={'/app/simulation?simulation_id=' + item.simulation_id}>상세 결과 보기</Link>
+      </article>
+    })}
+  </section>
+}
+
+export default function StrategyMeetingRoom({ analysis, canWrite, companyName, initialMeetingId }) {
+  const [latest, setLatest] = useState(analysis || null)
+  const [meetings, setMeetings] = useState([])
+  const [meeting, setMeeting] = useState(null)
+  const [strategyId, setStrategyId] = useState(null)
+  const [question, setQuestion] = useState('')
+  const [pendingQuestion, setPendingQuestion] = useState('')
+  const [operation, setOperation] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [analysisError, setAnalysisError] = useState('')
+  const [listError, setListError] = useState('')
+  const [error, setError] = useState('')
+  const [questionSets, setQuestionSets] = useState({})
+  const [questionRequest, setQuestionRequest] = useState(null)
+  const [questionError, setQuestionError] = useState(null)
+  const lock = useRef(false)
+  const questionLock = useRef(false)
+  const transcript = useRef(null)
+  const follow = useRef(true)
+  const input = useRef(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    setLoading(true)
+    setAnalysisError('')
+    setListError('')
+    Promise.allSettled([api(BASE, options),
+      analysis ? Promise.resolve(analysis) : api('/api/management-analysis/ai-analysis', options)])
+      .then(([rooms, result]) => {
+        if (controller.signal.aborted) return
+        if (rooms.status === 'fulfilled' && Array.isArray(rooms.value?.items)) setMeetings(rooms.value.items)
+        else setListError('회의 목록 조회 실패 · ' + (rooms.reason?.message || '응답 형식 오류'))
+        if (result.status === 'fulfilled' && result.value?.id && result.value?.analysis) setLatest(result.value)
+        else {
+          setLatest(null)
+          const message = result.reason?.message
+          if (message !== '해당 기준일의 AI 종합 경영 분석 결과가 없습니다.') {
+            setAnalysisError(message || '분석 응답 형식이 올바르지 않습니다.')
+          }
+        }
+        setLoading(false)
+      })
+    return () => controller.abort()
+  }, [analysis])
+
+  useEffect(() => {
+    if (!Number.isSafeInteger(initialMeetingId) || initialMeetingId <= 0) return
+    const controller = new AbortController()
+    lock.current = true
+    setOperation('open')
+    api(BASE + '/' + initialMeetingId, { signal: controller.signal }).then(saved => {
+      if (!controller.signal.aborted) {
+        follow.current = true
+        showSavedMeeting(saved)
+        setQuestion('')
+      }
+    }).catch(err => {
+      if (!controller.signal.aborted) setError('회의 조회 실패 · ' + err.message)
+    }).finally(() => {
+      if (!controller.signal.aborted) {
+        lock.current = false
+        setOperation('')
+      }
+    })
+    return () => { controller.abort(); lock.current = false }
+  }, [initialMeetingId])
+
+  const analysisData = meeting ? { strategies: meeting.strategies, key_issues: meeting.key_issues } : latest?.analysis
+  const strategies = latest?.analysis?.strategies || []
+  const selected = meeting ? meeting.selected_strategy : strategies.find(item => item.strategy_id === strategyId)
+  const history = meeting?.messages || []
+  const generating = operation === 'send' || meeting?.generating
+  const canSend = canWrite && Boolean(meeting || latest) && !operation && !generating
+  const issues = (analysisData?.key_issues || []).filter(item => selected?.issue_ids?.includes(item.issue_id))
+  const target = meeting || latest
+  const targetAnalysisId = meeting ? meeting.analysis_result_id : latest?.id
+  const questionSet = questionSets[targetAnalysisId]
+  const storedQuestions = questionSet?.source === 'llm' ? questionSet.questions : []
+  const showWelcome = !history.length && !pendingQuestion && !generating && operation !== 'open'
+  const showStrategyQuestions = Boolean(showWelcome && selected && canWrite)
+
+  useEffect(() => {
+    if (!showStrategyQuestions || !targetAnalysisId || questionSet) return
+    const controller = new AbortController()
+    api(questionsPath(targetAnalysisId), { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) {
+        setQuestionSets(previous => previous[targetAnalysisId] ? previous : { ...previous, [targetAnalysisId]: data })
+      }
+    }).catch(err => {
+      if (!controller.signal.aborted) setQuestionError({ id: targetAnalysisId, message: err.message })
+    })
+    return () => controller.abort()
+  }, [showStrategyQuestions, targetAnalysisId, questionSet])
+
+  async function requestQuestions(method) {
+    if (!targetAnalysisId || questionLock.current || (method === 'POST' && !canWrite)) return
+    questionLock.current = true
+    setQuestionRequest({ id: targetAnalysisId, method })
+    setQuestionError(null)
+    try {
+      const data = await api(questionsPath(targetAnalysisId), { method })
+      setQuestionSets(previous => ({ ...previous, [targetAnalysisId]: data }))
+    } catch (err) {
+      setQuestionError({ id: targetAnalysisId, message: err.message })
+    } finally {
+      questionLock.current = false
+      setQuestionRequest(null)
+    }
+  }
+
+  useEffect(() => {
+    if (follow.current && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight
+  }, [meeting?.id, history.length, pendingQuestion, generating])
+
+  function newMeeting(id = null) {
+    if (lock.current || !canWrite || !latest) return
+    if (meeting || id === null) setQuestion('')
+    setMeeting(null)
+    setStrategyId(id)
+    setError('')
+    follow.current = false
+    if (transcript.current) transcript.current.scrollTop = 0
+    input.current?.focus()
+  }
+
+  async function openMeeting(id) {
+    if (lock.current) return
+    lock.current = true
+    setOperation('open')
+    setError('')
+    try {
+      const saved = await api(BASE + '/' + id)
+      follow.current = true
+      setMeeting(saved)
+      setQuestion('')
+    } catch (err) {
+      setError('회의 조회 실패 · ' + err.message)
+    } finally {
+      lock.current = false
+      setOperation('')
+    }
+  }
+
+  function showSavedMeeting(saved) {
+    setMeeting(saved)
+    if (saved.messages?.length) {
+      setMeetings(previous => previous.some(item => item.id === saved.id) ? previous : [saved, ...previous])
+    }
+  }
+
+  async function send(value) {
+    const content = value.trim()
+    if (!content || content.length > 8000 || lock.current || !canSend) return
+    lock.current = true
+    follow.current = true
+    setOperation('send')
+    setPendingQuestion(content)
+    setQuestion('')
+    setError('')
+    let active = meeting
+    try {
+      if (!active) {
+        active = await api(BASE, { method: 'POST', body: { analysis_result_id: latest.id, strategy_id: strategyId } })
+        setMeeting(active)
+      }
+      showSavedMeeting(await api(BASE + '/' + active.id + '/messages', { method: 'POST', body: { content } }))
+    } catch (err) {
+      setQuestion(current => current || content)
+      setError(err.message + ' 질문을 확인한 뒤 전송 버튼으로 다시 시도할 수 있습니다.')
+      if (active) {
+        try { showSavedMeeting(await api(BASE + '/' + active.id)) } catch { /* 기존 대화 표시를 유지한다. */ }
+      }
+    } finally {
+      setPendingQuestion('')
+      setOperation('')
+      lock.current = false
+    }
+  }
+
+  if (loading) return <Loading/>
+  const title = selected?.name || '종합 경영 상담'
+  const simulationLink = selected?.simulation_needed && targetAnalysisId && !operation
+    ? '/app/simulation?' + new URLSearchParams({
+      analysis_result_id: targetAnalysisId, strategy_id: selected.strategy_id,
+      ...(meeting?.id && history.length ? { meeting_id: meeting.id } : {}),
+    }) : null
+  const evidence = evidenceIndex(analysisData)
+  const tailored = showStrategyQuestions ? storedQuestions.filter(item => item.strategy_id === selected.strategy_id) : []
+  const questionFailure = !tailored.length && questionError?.id === targetAnalysisId ? questionError.message : ''
+  const generatingQuestions = questionRequest?.id === targetAnalysisId && questionRequest.method === 'POST'
+
+  return <section className="strategy-room" aria-labelledby="strategy-room-title">
+    <header className="strategy-room__header">
+      <div><h2 id="strategy-room-title">AI 경영전략 회의실</h2>
+        <p>저장된 경영 분석으로 대응 방안과 실행 조건을 검토하세요.</p></div>
+      <div className="strategy-room__meta">
+        {companyName && <strong>{companyName}</strong>}
+        <span>분석 대상 월 {period(target?.financial_period)}</span>
+        <span>기준일 {target?.as_of || '미저장'}</span>
+        <span className="strategy-room__status" data-connected={Boolean(target)}>{target ? '저장 분석 연결됨' : analysisError ? '분석 조회 실패' : '연결된 분석 없음'}</span>
+      </div>
+    </header>
+    <div className="strategy-room__workspace">
+      <aside className="strategy-room__sidebar" aria-label="전략 및 이전 회의">
+        <button type="button" className="strategy-room__primary" disabled={!canWrite || !latest || Boolean(operation)} onClick={() => newMeeting()}>
+          <Icon name="plus"/> 새 전략 회의
+        </button>
+        <div className="strategy-room__section">
+          <h3>AI 추천 전략</h3>
+          <p className="strategy-room__source">분석 대상 {period(latest?.financial_period)} · 저장된 AI 경영 분석에서 가져온 전략</p>
+          {strategies.map(item => <button type="button" key={item.strategy_id} className="strategy-room__option"
+            aria-pressed={(meeting ? meeting.analysis_result_id === latest?.id && meeting.strategy_id : strategyId) === item.strategy_id}
+            disabled={!canWrite || Boolean(operation)} onClick={() => newMeeting(item.strategy_id)}>
+            {item.priority && <small>우선순위 {priority(item.priority)}</small>}
+            <strong>{item.name}</strong>
+            {item.problem && <span className="line-clamp-2">{item.problem}</span>}
+          </button>)}
+          {!strategies.length && <p className="strategy-room__muted">표시할 추천 전략이 없습니다.</p>}
+        </div>
+        <div className="strategy-room__section">
+          <h3><Icon name="history"/> 이전 회의</h3>
+          {meetings.map(item => <button type="button" key={item.id} className="strategy-room__option"
+            aria-pressed={meeting?.id === item.id} disabled={Boolean(operation)} onClick={() => openMeeting(item.id)}>
+            <strong>{item.strategy_id ? (item.selected_strategy?.name || (item.analysis_result_id === latest?.id
+              && strategies.find(s => s.strategy_id === item.strategy_id)?.name) || '전략 회의') : '종합 상담'}</strong>
+            <span>{fmtDate(item.created_at)} · 회의 #{item.id}</span>
+          </button>)}
+          {listError ? <p role="alert" className="strategy-room__muted">{listError}</p>
+            : !meetings.length && <p className="strategy-room__muted">저장된 회의가 없습니다.</p>}
+        </div>
+      </aside>
+      <Card className="strategy-room__chat">
+        {!showWelcome && (meeting || selected) && <div className="strategy-room__chat-header">
+          <h3>{title}</h3>
+          {selected?.problem && <p>{selected.problem}</p>}
+          {simulationLink && <Link className="strategy-room__text-button" to={simulationLink}>시뮬레이션 검토</Link>}
+          {(selected?.department || selected?.timing || issues.length > 0) && <details>
+            <summary>전략 배경 및 실행 조건</summary>
+            {selected.department && <p>담당 권장 부서 · {selected.department}</p>}
+            {selected.timing && <p>실행 시점 · {selected.timing}</p>}
+            {issues.length > 0 && <><p>관련 경영 문제</p><ul>{issues.map(item => <li key={item.issue_id}>{item.title}</li>)}</ul></>}
+          </details>}
+        </div>}
+        <ErrorBox error={error}/>
+        <div ref={transcript} className="strategy-room__transcript" aria-label="회의 대화" tabIndex={0}
+          onScroll={event => {
+            const panel = event.currentTarget
+            follow.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 80
+          }}>
+          {showWelcome && <div className={selected ? 'strategy-room__welcome' : 'strategy-room__welcome strategy-room__welcome--general'}>
+            <span className="strategy-room__avatar" data-large><Icon name="advisor"/></span>
+            <h3>{selected ? '「' + selected.name + '」 실행 상담' : target ? '어떤 경영 결정을 검토할까요?' : analysisError ? '저장 분석을 불러오지 못했습니다' : '회의를 시작할 분석 결과가 없습니다'}</h3>
+            <p>{selected ? selected.problem || '이 전략의 실행 조건과 대안을 검토하세요.'
+              : target ? (canWrite ? '왼쪽에서 추천 전략을 선택하거나, 검토할 안건을 직접 입력하세요.' : '이전 회의를 선택해 대화를 확인할 수 있습니다.')
+              : analysisError || '종합 경영 진단에서 저장된 분석 결과를 확인해주세요.'}</p>
+            {simulationLink && <Link className="strategy-room__text-button" to={simulationLink}>시뮬레이션 검토</Link>}
+            {showStrategyQuestions && <>
+              <div className="strategy-room__question-heading">
+                <h4>기업 맞춤 상담 질문</h4>
+              </div>
+              {!tailored.length && <div className="strategy-room__question-empty">
+                <p>분석에 기반한 질문을 생성하거나, 아래 입력창에 안건을 직접 입력하세요.</p>
+                <button type="button" className="strategy-room__primary strategy-room__generate"
+                  disabled={Boolean(questionRequest)}
+                  onClick={() => requestQuestions(questionSet?.generating ? 'GET' : 'POST')}>
+                  {generatingQuestions ? '맞춤 질문 생성 중…' : questionSet?.generating ? '생성 상태 확인' : '맞춤 질문 생성'}
+                </button>
+              </div>}
+              {questionSet?.generating && <p role="status">다른 요청에서 맞춤 질문을 생성 중입니다.</p>}
+              {questionFailure && <p role="alert">{questionFailure}</p>}
+              {tailored.length > 0 && <div className="strategy-room__topics" data-count={tailored.length}>
+                {tailored.map(item => <button key={item.question_id} type="button" disabled={!canSend} onClick={() => send(item.question)}>
+                  <span className="strategy-room__topic-icon"><Icon name="advisor"/></span>
+                  <strong>{item.title}</strong><span>{item.question}</span>
+                  <Icon name="arrow"/>
+                </button>)}
+              </div>}
+            </>}
+          </div>}
+          {(history.length > 0 || pendingQuestion || generating) && <div className="strategy-room__messages">
+            {history.map(message => <article key={message.id} className={'strategy-room__message ' + (message.role === 'user' ? 'strategy-room__message--user' : '')}>
+              {message.role === 'assistant' && <span className="strategy-room__avatar"><Icon name="advisor"/></span>}
+              <div className="strategy-room__message-body">
+                <div className="strategy-room__author">{message.role === 'user' ? '나' : 'AI 경영전략 전문가'}
+                  {message.status === 'failed' && <span> · 전송 실패</span>}
+                  {message.status === 'partial' && <span> · 일부 응답</span>}
+                  {message.status === 'pending' && <span> · 응답 대기</span>}
+                </div>
+                {message.role === 'assistant' ? <Answer content={message.content} evidence={evidence}/>
+                  : <p className="strategy-room__user-text">{message.content}</p>}
+                {message.status === 'failed' && canWrite && <button type="button" className="strategy-room__text-button"
+                  disabled={!canSend} onClick={() => { setQuestion(message.content); input.current?.focus() }}>질문 다시 입력</button>}
+              </div>
+            </article>)}
+            <AttachedSimulations items={meeting?.simulations}/>
+            {pendingQuestion && <article className="strategy-room__message strategy-room__message--user">
+              <div className="strategy-room__message-body"><div className="strategy-room__author">나</div><p className="strategy-room__user-text">{pendingQuestion}</p></div>
+            </article>}
+            {generating && <div className="strategy-room__waiting" role="status"><span className="strategy-room__spinner"/>답변을 작성하고 있습니다…</div>}
+            {meeting?.generating && !operation && <button type="button" className="strategy-room__text-button" onClick={() => openMeeting(meeting.id)}>응답 상태 새로고침</button>}
+          </div>}
+          {operation === 'open' && <p role="status" className="strategy-room__waiting">저장된 회의를 불러오는 중…</p>}
+        </div>
+        <form className="strategy-room__composer" onSubmit={event => { event.preventDefault(); send(question) }}>
+          <div className="strategy-room__input">
+            <textarea ref={input} aria-label="전략 상담 질문" rows={2} value={question} maxLength={8000}
+              onChange={event => setQuestion(event.target.value)} disabled={!canWrite || !target}
+              placeholder={!canWrite ? '조회 전용 권한입니다.' : target ? '검토할 전략이나 새로운 조건을 입력하세요.' : '저장된 분석이 필요합니다.'}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  event.preventDefault()
+                  send(question)
+                }
+              }}/>
+            <button type="submit" aria-label="질문 전송" title="질문 전송" disabled={!canSend || !question.trim()}><Icon name="send"/></button>
+          </div>
+          <div className="strategy-room__composer-note">
+            <span>{target ? [title, '기준일 ' + target.as_of, '저장 분석과 현재 대화 활용'].join(' · ') : '저장 분석 연결 대기'}</span>
+            {canWrite && target && <span>Enter 전송 / Shift+Enter 줄바꿈</span>}
+          </div>
+        </form>
+      </Card>
+    </div>
+  </section>
+}

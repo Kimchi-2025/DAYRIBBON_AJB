@@ -8,3 +8,13 @@
 *.log
 .tmp
 dist-verify
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/secrets
+**/*.db
+**/*.db-*
+**/*.sqlite*
+docs/validation
+demo_data/hanbit_semiconductor/v[1-3]

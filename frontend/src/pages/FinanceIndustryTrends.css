@@ -1,0 +1,11 @@
+.industry-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+.industry-split > :first-child { min-width: 0; max-height: 35rem; overflow-y: auto; }
+.industry-split > :last-child { min-width: 0; }
+.industry-stat { flex: 1 1 10rem; padding: .65rem .8rem; border: 1px solid #e2e8f0; border-radius: .5rem; background: #f8fafc; }
+.industry-stat strong { display: block; color: #0f172a; font-size: 1.1rem; }
+.importance-high, .importance-medium, .importance-low { display: inline-flex; align-items: center; border-radius: 9999px; padding: .15rem .55rem; font-weight: 700; }
+.importance-high { border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; }
+.importance-medium { border: 1px solid #fed7aa; background: #fff7ed; color: #c2410c; }
+.importance-low { border: 1px solid #e2e8f0; background: #f1f5f9; color: #64748b; }
+.external-env { border: 1px solid #dbeafe; border-radius: .65rem; background: #eff6ff; padding: .85rem; }
+@media (max-width: 639px) { .industry-split { grid-template-columns: minmax(0, 1fr); } }

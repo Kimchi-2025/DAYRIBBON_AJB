@@ -1,0 +1,36 @@
+{
+  "foreign_exposures": [
+    {
+      "amount_contract_currency": 1425500,
+      "applied_fx_rate": null,
+      "contract_currency": "USD",
+      "counterparty": "해외 디스플레이 모듈 C사",
+      "customer_id": "C03",
+      "expected_invoice_date": "2027-01-04",
+      "expected_settlement_date": "2027-02-18",
+      "exposure_id": "FX-AR-DEMO-001",
+      "exposure_type": "contracted_receivable",
+      "hedge_status": "unknown",
+      "included_in_krw_cash_forecast": false,
+      "source_order_id": "SO-FUT-04",
+      "status": "planned_future_demo",
+      "valuation_krw": null
+    },
+    {
+      "amount_contract_currency": 280000,
+      "applied_fx_rate": null,
+      "contract_currency": "USD",
+      "counterparty": "시연 해외 웨이퍼 공급사",
+      "expected_invoice_date": "2027-01-20",
+      "expected_settlement_date": "2027-02-19",
+      "exposure_id": "FX-AP-DEMO-001",
+      "exposure_type": "purchase_order_payable",
+      "hedge_status": "unknown",
+      "included_in_krw_cash_forecast": false,
+      "material_id": "M01",
+      "purchase_order_id": "PO-FUT-WAFER-USD",
+      "status": "confirmed_future_demo",
+      "valuation_krw": null
+    }
+  ]
+}

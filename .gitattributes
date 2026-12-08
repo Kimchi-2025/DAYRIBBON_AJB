@@ -1,0 +1,2 @@
+# ERP v4 JSON is verified against manifest byte hashes.
+/demo_data/hanbit_semiconductor/v4/*.json text eol=lf

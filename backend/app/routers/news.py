@@ -11,8 +11,46 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import CompanyNewsScore, NewsItem, User
 from ..utils import company_or_common
+from ..services.finance_market_provider import FinanceMarketProvider
 
 router = APIRouter(prefix="/api/news", tags=["news"])
+
+
+@router.get("/finance-analysis")
+def finance_analysis(start: str | None = None, end: str | None = None,
+                     industry_id: str | None = None, event_id: str | None = None,
+                     user: User = Depends(get_current_user)):
+    """Read Finance's persisted preanalyzed events only; no analysis actions."""
+    if not user.company_id:
+        raise HTTPException(400, "활성 기업이 없습니다.")
+    return FinanceMarketProvider().existing_event_analysis(
+        start=start, end=end, industry_id=industry_id, event_id=event_id)
+
+
+@router.get("/finance-industry-trends/latest")
+def finance_industry_trends_latest(section: str,
+                                   user: User = Depends(get_current_user)):
+    if not user.company_id:
+        raise HTTPException(400, "활성 기업이 없습니다.")
+    data, status = FinanceMarketProvider().read_industry_trends(section, {"section": section}, latest=True)
+    if data is None:
+        return {"status": status, "start": None, "end": None}
+    return data
+
+
+@router.get("/finance-industry-trends/{section}")
+def finance_industry_trends(section: str, start: str, end: str,
+                            user: User = Depends(get_current_user)):
+    if not user.company_id:
+        raise HTTPException(400, "활성 기업이 없습니다.")
+    if section not in {"disclosures", "policy", "news"}:
+        raise HTTPException(400, "지원하지 않는 Finance 산업 동향 영역입니다.")
+    data, status = FinanceMarketProvider().read_industry_trends(
+        section, {"start": start, "end": end})
+    if data is None:
+        return {"status": status, "section": section, "start": start, "end": end,
+                "items": [], "groups": [], "document_count": 0}
+    return data
 
 CATEGORIES = ["반도체", "정책", "거시경제", "공급망", "환율", "금리", "원자재", "수출입", "산업동향"]
 

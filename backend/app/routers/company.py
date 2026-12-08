@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import audit, get_current_user, require_admin, require_write
 from ..models import (
-    Company, CompanyInvite, Membership, NotificationSetting, User,
+    Company, CompanyAnalysisSettings, CompanyInvite, Membership, NotificationSetting, User,
 )
 from ..schemas import (
-    CompanyCreate, CompanySelect, CompanyUpdate, InviteAccept, InviteCreate,
+    CompanyAnalysisSettingsUpdate, CompanyCreate, CompanySelect, CompanyUpdate, InviteAccept, InviteCreate,
     UserUpdate,
 )
 from ..security import generate_token, hash_token
@@ -19,6 +19,9 @@ from ..services.business_verification import (
     valid_business_checksum, verify_business,
 )
 from ..utils import fmt_krw
+from ..services.analysis_context import (
+    GOAL_DEFINITIONS, RISK_DEFINITIONS, build_analysis_context,
+)
 
 company_router = APIRouter(prefix="/api", tags=["company"])
 
@@ -160,6 +163,66 @@ def get_company(user: User = Depends(get_current_user), db: Session = Depends(ge
     if not user.company:
         raise HTTPException(404, "소속 기업이 없습니다. 기업을 등록하거나 초대를 수락하세요.")
     return company_dict(user.company)
+
+
+@company_router.get("/company/analysis-context")
+def get_analysis_context(user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """활성 기업의 공통 분석 Context. company_id는 인증 정보에서만 선택한다."""
+    if not user.company_id:
+        raise HTTPException(400, "소속 기업이 없습니다.")
+    context = build_analysis_context(db, user.company_id)
+    if context is None:
+        raise HTTPException(404, "소속 기업을 찾을 수 없습니다.")
+    return context
+
+
+@company_router.put("/company/analysis-settings")
+def update_analysis_settings(body: CompanyAnalysisSettingsUpdate,
+                             user: User = Depends(require_write),
+                             db: Session = Depends(get_db)):
+    """목표·위험 기준·데이터 사용 범위만 갱신하며 분석 파이프라인은 실행하지 않는다."""
+    if not user.company_id:
+        raise HTTPException(400, "소속 기업이 없습니다.")
+    data = body.model_dump(exclude_unset=True)
+    goals = data.get("goals", {})
+    risks = data.get("risk_thresholds", {})
+    prefs = data.get("data_preferences", {})
+    if unknown := set(goals) - set(GOAL_DEFINITIONS):
+        raise HTTPException(422, f"지원하지 않는 목표 항목입니다: {', '.join(sorted(unknown))}")
+    if unknown := set(risks) - set(RISK_DEFINITIONS):
+        raise HTTPException(422, f"지원하지 않는 위험 기준입니다: {', '.join(sorted(unknown))}")
+    if unknown := set(prefs) - {"include_internal", "include_erp", "include_external", "allow_generated_data"}:
+        raise HTTPException(422, f"지원하지 않는 데이터 설정입니다: {', '.join(sorted(unknown))}")
+    for key, value in [*goals.items(), *risks.items()]:
+        if value is not None and value < 0:
+            raise HTTPException(422, f"{key}는 0 이상이어야 합니다.")
+    for key, value in [*goals.items(), *risks.items()]:
+        definition = GOAL_DEFINITIONS.get(key) or RISK_DEFINITIONS.get(key)
+        if value is not None and definition[1] == "%" and value > 100:
+            raise HTTPException(422, f"{key}는 100%를 초과할 수 없습니다.")
+
+    settings = db.get(CompanyAnalysisSettings, user.company_id)
+    if settings is None:
+        settings = CompanyAnalysisSettings(company_id=user.company_id)
+        db.add(settings)
+    if "sub_industry" in data:
+        settings.sub_industry = data["sub_industry"] or ""
+    if "template_id" in data:
+        settings.template_id = data["template_id"]
+    if goals:
+        current = dict(settings.goals or {})
+        current.update(goals)
+        settings.goals = current
+    if risks:
+        current = dict(settings.risk_thresholds or {})
+        current.update(risks)
+        settings.risk_thresholds = current
+    if prefs:
+        settings.data_preferences = {**(settings.data_preferences or {}), **prefs}
+    audit(db, user, "ANALYSIS_SETTINGS_UPDATE", "company_analysis_settings", user.company_id)
+    db.commit()
+    return build_analysis_context(db, user.company_id)
 
 
 @company_router.put("/company")
