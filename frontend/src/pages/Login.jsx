@@ -5,10 +5,10 @@ import { api } from '../api'
 import { ErrorBox } from '../components/ui'
 
 const DEMO_ACCOUNTS = [
-  { role: 'OWNER', email: 'owner@dayribbon.demo', desc: '기업 대표 — 전체 권한' },
-  { role: 'ADMIN', email: 'admin@dayribbon.demo', desc: '경영관리자 — 분석 검토/결정 권한' },
-  { role: 'MEMBER', email: 'member@dayribbon.demo', desc: '실무 담당자 — 데이터 등록/수정 권한' },
-  { role: 'VIEWER', email: 'viewer@dayribbon.demo', desc: '외부 감사 — 읽기 전용' },
+  { role: 'OWNER', label: '대표', email: 'owner@dayribbon.demo', desc: '모든 권한' },
+  { role: 'ADMIN', label: '관리자', email: 'admin@dayribbon.demo', desc: '분석 검토·결정' },
+  { role: 'MEMBER', label: '실무', email: 'member@dayribbon.demo', desc: '데이터 등록·수정' },
+  { role: 'VIEWER', label: '감사', email: 'viewer@dayribbon.demo', desc: '읽기 전용' },
 ]
 
 export default function Login() {
@@ -95,10 +95,16 @@ export default function Login() {
                 {DEMO_ACCOUNTS.map(a => (
                   <button key={a.email} type="button" disabled={busy}
                     onClick={() => quickLogin(a.email)}
-                    className="w-full text-left border border-slate-200 rounded-lg px-3 py-2 hover:border-brand-400 hover:bg-brand-50/50 transition-colors">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-medium text-slate-800">{a.role} · {a.email}</span>
-                      <span className="text-[11px] text-brand-500">{a.desc} · 클릭하여 로그인 →</span>
+                    className="group w-full text-left border border-slate-200 rounded-xl px-3.5 py-2.5 hover:border-brand-500 hover:bg-brand-50/60 hover:shadow-sm transition-all disabled:opacity-50">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="shrink-0 rounded-md bg-brand-600 px-2 py-0.5 text-[11px] font-bold text-white">{a.label}</span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-semibold text-slate-800">{a.desc}</div>
+                          <div className="truncate text-[11px] text-slate-400">{a.email}</div>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-brand-600 group-hover:text-brand-700">로그인 →</span>
                     </div>
                   </button>
                 ))}
