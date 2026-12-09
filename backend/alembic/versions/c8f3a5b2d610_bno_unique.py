@@ -15,7 +15,10 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    # 1) 빈 문자열 -> NULL 정규화
+    # 1) nullable 전환을 먼저 수행 — 운영 DB는 컬럼이 NOT NULL이므로 UPDATE 전에 필수
+    with op.batch_alter_table("companies") as batch:
+        batch.alter_column("business_number", existing_type=sa.String(20), nullable=True)
+    # 2) 빈 문자열 -> NULL 정규화
     bind.execute(sa.text("UPDATE companies SET business_number = NULL WHERE business_number = ''"))
     # 2) 기존 중복 검사 — 발견 시 삭제하지 않고 보고(경고) 후 인덱스 생성 건너뜀
     dup_rows = bind.execute(sa.text(
@@ -28,9 +31,7 @@ def upgrade() -> None:
         raise RuntimeError(
             f"기존 중복 사업자번호 {len(dup_rows)}건 발견 — 마이그레이션을 중단합니다. "
             f"데이터는 삭제하지 않았습니다. 중복을 수동 정리한 뒤 다시 배포하세요: {masked}")
-    # 3) nullable 전환 + unique 인덱스
-    with op.batch_alter_table("companies") as batch:
-        batch.alter_column("business_number", existing_type=sa.String(20), nullable=True)
+    # 4) unique 인덱스 생성
     op.create_index("uq_companies_business_number", "companies", ["business_number"], unique=True)
 
 
