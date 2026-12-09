@@ -357,7 +357,10 @@ def test_pipeline_job_records(db):
 
 
 def test_alert_dedup_updates_same_period_and_preserves_acknowledgement(db):
-    company = _company(db)
+    # 공유 데모 기업에는 앞선 파이프라인 테스트의 같은 기간 알림이 남을 수 있다.
+    company = Company(name="알림 중복 검증 기업")
+    db.add(company)
+    db.flush()
     key = "risk:revenue:2099-09"
     first = _mk_alert(db, company.id, "S1", "revenue", "revenue drop", "value 1",
                       related_type=key)
