@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, fmtDate, fmtNum, fmtWon } from '../api'
 import { Card, ErrorBox, Loading } from './ui'
+import DecisionLink from './DecisionLink'
 import './StrategyMeetingRoom.css'
 
 const BASE = '/api/strategy-meetings'
@@ -131,35 +132,87 @@ function Answer({ content, evidence }) {
   </>
 }
 
-function AttachedSimulations({ items }) {
-  if (!items?.length) return null
-  const summaries = {
+function AttachedSimulation({ item, selected, onSelect }) {
+  const [title, key, label] = ({
     cash: ['자금 및 투자', 'minimum', '최저 현금'],
     inventory: ['재고 및 공급망', 'maximum_shortage', '최대 부족량'],
     external: ['외부환경 위험', 'net', '순 손익 영향'],
+  })[item.kind] || ['위험 시뮬레이션', 'net', '영향']
+  const format = v => v == null ? '자료 없음' : item.unit === 'KRW' ? fmtWon(v) : fmtNum(v, 2) + ' ' + (item.unit || '')
+  const delta = item.deltas?.[key]
+  const improved = key === 'maximum_shortage' ? delta < 0 : delta > 0
+  const changed = item.changed || {}
+  const risk = item.kind === 'inventory' && typeof changed.below_safety === 'boolean'
+    ? changed.below_safety ? '안전재고 미달 전망' : '안전재고 기준 충족'
+    : item.kind === 'cash' && changed.required_liquidity > 0
+      ? '추가 필요 유동성 ' + format(changed.required_liquidity)
+      : item.kind === 'external' && changed.net < 0 ? '순손실 영향이 남아 있습니다.' : null
+  const changes = (item.changes || []).map(change => [change.label, change.reference,
+    change.after?.length ? change.after.map(row => [format(row.quantity ?? row.amount), row.date].join(' · ')).join(', ')
+      : change.mode === 'hold' ? '보류' : null].filter(Boolean).join(' · '))
+  const shocks = [['fx_change_pct', '환율', '%'], ['rate_change_pct', '금리', '%p'],
+    ['material_change_pct', '원자재', '%'], ['revenue_change_pct', '매출', '%']]
+  if (item.kind === 'external') {
+    for (const [name, label, unit] of shocks) {
+      if (item.conditions?.[name]) changes.push(label + ' ' + item.conditions[name] + unit)
+    }
   }
-  return <section className="strategy-room__simulations" aria-label="첨부된 시뮬레이션">
-    {items.map(item => {
-      const [title, key, label] = summaries[item.kind]
-      const format = v => v == null ? '자료 없음' : item.unit === 'KRW' ? fmtWon(v) : fmtNum(v) + ' ' + item.unit
-      return <article key={item.simulation_id}>
-        <strong>{title} · 시뮬레이션 #{item.simulation_id}</strong>
-        <p>기준일 {item.as_of}{item.end ? ' · 전망 종료 ' + item.end : item.months ? ' · ' + item.months + '개월' : ''}
-          {item.generated_data ? ' · 시연 데이터' : ''}</p>
-        <p>{label} · 기준 {format(item.baseline?.[key])} → 변경 {format(item.changed?.[key])}</p>
-        <Link className="strategy-room__text-button" to={'/app/simulation?simulation_id=' + item.simulation_id}>상세 결과 보기</Link>
-      </article>
-    })}
+  return <section className="strategy-room__simulations" aria-label="첨부된 시뮬레이션" data-event={'simulation-' + item.simulation_id}>
+    <article>
+      <strong>{title}{item.target ? ' · ' + item.target : ''} · 시뮬레이션 #{item.simulation_id}</strong>
+      <p>기준일 {item.as_of || '미기록'}{item.end ? ' · 전망 종료 ' + item.end : item.months ? ' · ' + item.months + '개월' : ''}
+        {' · '}{item.generated_data === true ? '시연 데이터 포함' : item.generated_data === false ? '시연 데이터 미포함' : '시연 여부 미확인'}</p>
+      {!item.attached_at && <p>첨부 시각 미기록</p>}
+      {changes.length > 0 && <p>{changes.join(' / ')}</p>}
+      <p>{label} · 기준 {format(item.baseline?.[key])} → 변경 {format(changed[key])}
+        {delta != null && (' · ' + (delta === 0 ? '변동 없음'
+          : (improved ? '개선 ' : '악화 ') + format(Math.abs(delta))))}</p>
+      {risk && <p><strong>{risk}</strong>{changed.first_shortage ? ' · 최초 부족 ' + changed.first_shortage : ''}</p>}
+      <Link className="strategy-room__text-button" to={'/app/simulation?simulation_id=' + item.simulation_id}>상세 결과 보기</Link>
+      {onSelect && <button type="button" className="strategy-room__text-button ml-3" aria-pressed={selected}
+        onClick={onSelect}>{selected ? '질문 참조 해제' : '다음 질문에 참조'}</button>}
+    </article>
   </section>
 }
 
+function eventTime(value) {
+  const match = typeof value === 'string' && value.match(
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/)
+  if (!match) return null
+  const [, date, time, fraction = '', zone = 'Z'] = match
+  const milliseconds = Date.parse(date + 'T' + time + zone)
+  return Number.isFinite(milliseconds) ? [milliseconds, Number(fraction.slice(0, 6).padEnd(6, '0'))] : null
+}
+
+function conversationEvents(messages, simulations) {
+  const events = [...messages.map(item => ({ item, key: 'message-' + item.id, time: item.created_at, id: item.id })),
+    ...simulations.map(item => ({ item, key: 'simulation-' + item.simulation_id, time: item.attached_at, id: item.simulation_id, attachment: true }))]
+  for (const event of events) event.instant = eventTime(event.time)
+  // 시각이 없는 기록에는 순서를 추정하지 않고 날짜가 있는 대화 뒤에 표시한다.
+  const timed = events.filter(event => event.instant).sort((a, b) => a.instant[0] - b.instant[0] ||
+    a.instant[1] - b.instant[1] ||
+    Number(a.attachment || false) - Number(b.attachment || false) || a.id - b.id)
+  return [...timed, ...events.filter(event => !event.instant)]
+}
+
+function savedScroll(id, position) {
+  try {
+    const key = 'strategy-room:scroll:' + id
+    if (position === undefined) return Number(sessionStorage.getItem(key) || 0)
+    sessionStorage.setItem(key, String(position))
+  } catch { /* 저장소를 사용할 수 없어도 대화는 표시한다. */ }
+}
+
 export default function StrategyMeetingRoom({ analysis, canWrite, companyName, initialMeetingId }) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [latest, setLatest] = useState(analysis || null)
   const [meetings, setMeetings] = useState([])
   const [meeting, setMeeting] = useState(null)
   const [strategyId, setStrategyId] = useState(null)
   const [question, setQuestion] = useState('')
   const [pendingQuestion, setPendingQuestion] = useState('')
+  const [references, setReferences] = useState({ meetingId: null, ids: [] })
   const [operation, setOperation] = useState('')
   const [loading, setLoading] = useState(true)
   const [analysisError, setAnalysisError] = useState('')
@@ -171,7 +224,9 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
   const lock = useRef(false)
   const questionLock = useRef(false)
   const transcript = useRef(null)
-  const follow = useRef(true)
+  const positionedMeeting = useRef(null)
+  const questionAnchor = useRef(null)
+  const [awayFromLatest, setAwayFromLatest] = useState(false)
   const input = useRef(null)
 
   useEffect(() => {
@@ -206,7 +261,6 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     setOperation('open')
     api(BASE + '/' + initialMeetingId, { signal: controller.signal }).then(saved => {
       if (!controller.signal.aborted) {
-        follow.current = true
         showSavedMeeting(saved)
         setQuestion('')
       }
@@ -225,14 +279,16 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
   const strategies = latest?.analysis?.strategies || []
   const selected = meeting ? meeting.selected_strategy : strategies.find(item => item.strategy_id === strategyId)
   const history = meeting?.messages || []
+  const timeline = conversationEvents(history, meeting?.simulations || [])
   const generating = operation === 'send' || meeting?.generating
   const canSend = canWrite && Boolean(meeting || latest) && !operation && !generating
+  const selectedIds = references.meetingId === meeting?.id ? references.ids : []
   const issues = (analysisData?.key_issues || []).filter(item => selected?.issue_ids?.includes(item.issue_id))
   const target = meeting || latest
   const targetAnalysisId = meeting ? meeting.analysis_result_id : latest?.id
   const questionSet = questionSets[targetAnalysisId]
   const storedQuestions = questionSet?.source === 'llm' ? questionSet.questions : []
-  const showWelcome = !history.length && !pendingQuestion && !generating && operation !== 'open'
+  const showWelcome = !timeline.length && !pendingQuestion && !generating && operation !== 'open'
   const showStrategyQuestions = Boolean(showWelcome && selected && canWrite)
 
   useEffect(() => {
@@ -264,17 +320,47 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     }
   }
 
-  useEffect(() => {
-    if (follow.current && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight
-  }, [meeting?.id, history.length, pendingQuestion, generating])
+  useLayoutEffect(() => {
+    const panel = transcript.current
+    if (!panel) return
+    const focusEvent = key => {
+      const node = panel.querySelector('[data-event="' + key + '"]')
+      if (!node) return false
+      panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top - 16
+      return true
+    }
+    const attached = Number(location.state?.attachedSimulationId)
+    if (meeting?.id === location.state?.meetingId && Number.isSafeInteger(attached) &&
+        attached > 0 && focusEvent('simulation-' + attached)) {
+      positionedMeeting.current = { id: meeting.id, panel }
+      savedScroll(meeting.id, panel.scrollTop)
+      navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
+      return
+    }
+    if (questionAnchor.current !== null) {
+      const sent = history.find(item => item.role === 'user' && item.id > questionAnchor.current)
+      if (focusEvent(sent ? 'message-' + sent.id : 'pending-question')) {
+        questionAnchor.current = null
+        positionedMeeting.current = { id: meeting?.id, panel }
+        return
+      }
+    }
+    if (meeting?.id && (positionedMeeting.current?.id !== meeting.id || positionedMeeting.current.panel !== panel)) {
+      positionedMeeting.current = { id: meeting.id, panel }
+      if (!pendingQuestion) panel.scrollTop = savedScroll(meeting.id) || 0
+    }
+    setAwayFromLatest(panel.scrollHeight - panel.scrollTop - panel.clientHeight > 100)
+  }, [loading, meeting, pendingQuestion, location, navigate])
 
   function newMeeting(id = null) {
     if (lock.current || !canWrite || !latest) return
     if (meeting || id === null) setQuestion('')
     setMeeting(null)
+    setReferences({ meetingId: null, ids: [] })
     setStrategyId(id)
     setError('')
-    follow.current = false
+    positionedMeeting.current = null
+    questionAnchor.current = null
     if (transcript.current) transcript.current.scrollTop = 0
     input.current?.focus()
   }
@@ -286,8 +372,7 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     setError('')
     try {
       const saved = await api(BASE + '/' + id)
-      follow.current = true
-      setMeeting(saved)
+      showSavedMeeting(saved)
       setQuestion('')
     } catch (err) {
       setError('회의 조회 실패 · ' + err.message)
@@ -308,7 +393,7 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     const content = value.trim()
     if (!content || content.length > 8000 || lock.current || !canSend) return
     lock.current = true
-    follow.current = true
+    questionAnchor.current = history.reduce((last, message) => Math.max(last, message.id), 0)
     setOperation('send')
     setPendingQuestion(content)
     setQuestion('')
@@ -319,8 +404,12 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
         active = await api(BASE, { method: 'POST', body: { analysis_result_id: latest.id, strategy_id: strategyId } })
         setMeeting(active)
       }
-      showSavedMeeting(await api(BASE + '/' + active.id + '/messages', { method: 'POST', body: { content } }))
+      showSavedMeeting(await api(BASE + '/' + active.id + '/messages', {
+        method: 'POST', body: { content, ...(selectedIds.length ? { simulation_ids: selectedIds } : {}) },
+      }))
+      setReferences({ meetingId: null, ids: [] })
     } catch (err) {
+      questionAnchor.current = null
       setQuestion(current => current || content)
       setError(err.message + ' 질문을 확인한 뒤 전송 버튼으로 다시 시도할 수 있습니다.')
       if (active) {
@@ -389,7 +478,8 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
         {!showWelcome && (meeting || selected) && <div className="strategy-room__chat-header">
           <h3>{title}</h3>
           {selected?.problem && <p>{selected.problem}</p>}
-          {simulationLink && <Link className="strategy-room__text-button" to={simulationLink}>시뮬레이션 검토</Link>}
+          {simulationLink && <Link className="strategy-room__simulation-button" to={simulationLink}><Icon name="advisor"/> 시뮬레이션 검토</Link>}
+          {meeting?.id && <DecisionLink meetingId={meeting.id}/>}
           {(selected?.department || selected?.timing || issues.length > 0) && <details>
             <summary>전략 배경 및 실행 조건</summary>
             {selected.department && <p>담당 권장 부서 · {selected.department}</p>}
@@ -401,7 +491,8 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
         <div ref={transcript} className="strategy-room__transcript" aria-label="회의 대화" tabIndex={0}
           onScroll={event => {
             const panel = event.currentTarget
-            follow.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 80
+            if (meeting?.id) savedScroll(meeting.id, panel.scrollTop)
+            setAwayFromLatest(panel.scrollHeight - panel.scrollTop - panel.clientHeight > 100)
           }}>
           {showWelcome && <div className={selected ? 'strategy-room__welcome' : 'strategy-room__welcome strategy-room__welcome--general'}>
             <span className="strategy-room__avatar" data-large><Icon name="advisor"/></span>
@@ -409,7 +500,7 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
             <p>{selected ? selected.problem || '이 전략의 실행 조건과 대안을 검토하세요.'
               : target ? (canWrite ? '왼쪽에서 추천 전략을 선택하거나, 검토할 안건을 직접 입력하세요.' : '이전 회의를 선택해 대화를 확인할 수 있습니다.')
               : analysisError || '종합 경영 진단에서 저장된 분석 결과를 확인해주세요.'}</p>
-            {simulationLink && <Link className="strategy-room__text-button" to={simulationLink}>시뮬레이션 검토</Link>}
+            {simulationLink && <Link className="strategy-room__simulation-button" to={simulationLink}><Icon name="advisor"/> 시뮬레이션 검토</Link>}
             {showStrategyQuestions && <>
               <div className="strategy-room__question-heading">
                 <h4>기업 맞춤 상담 질문</h4>
@@ -433,23 +524,31 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
               </div>}
             </>}
           </div>}
-          {(history.length > 0 || pendingQuestion || generating) && <div className="strategy-room__messages">
-            {history.map(message => <article key={message.id} className={'strategy-room__message ' + (message.role === 'user' ? 'strategy-room__message--user' : '')}>
+          {(timeline.length > 0 || pendingQuestion || generating) && <div className="strategy-room__messages">
+            {timeline.map(({ item: message, key, attachment, instant }) => attachment
+              ? <AttachedSimulation key={key} item={message} selected={selectedIds.includes(message.simulation_id)}
+                onSelect={canSend ? () => setReferences({ meetingId: meeting.id,
+                  ids: selectedIds.includes(message.simulation_id) ? selectedIds.filter(id => id !== message.simulation_id)
+                    : [...selectedIds, message.simulation_id].slice(0, 20) }) : null}/>
+              : <article key={key} data-event={key} className={'strategy-room__message ' + (message.role === 'user' ? 'strategy-room__message--user' : '')}>
               {message.role === 'assistant' && <span className="strategy-room__avatar"><Icon name="advisor"/></span>}
               <div className="strategy-room__message-body">
                 <div className="strategy-room__author">{message.role === 'user' ? '나' : 'AI 경영전략 전문가'}
                   {message.status === 'failed' && <span> · 전송 실패</span>}
                   {message.status === 'partial' && <span> · 일부 응답</span>}
                   {message.status === 'pending' && <span> · 응답 대기</span>}
+                  {!instant && <span> · 시각 미기록</span>}
                 </div>
+                {message.simulation_ids?.length > 0 && <p className="strategy-room__author">
+                  참조한 시뮬레이션 {message.simulation_ids.map(id => '#' + id).join(', ')}
+                </p>}
                 {message.role === 'assistant' ? <Answer content={message.content} evidence={evidence}/>
                   : <p className="strategy-room__user-text">{message.content}</p>}
                 {message.status === 'failed' && canWrite && <button type="button" className="strategy-room__text-button"
                   disabled={!canSend} onClick={() => { setQuestion(message.content); input.current?.focus() }}>질문 다시 입력</button>}
               </div>
             </article>)}
-            <AttachedSimulations items={meeting?.simulations}/>
-            {pendingQuestion && <article className="strategy-room__message strategy-room__message--user">
+            {pendingQuestion && <article data-event="pending-question" className="strategy-room__message strategy-room__message--user">
               <div className="strategy-room__message-body"><div className="strategy-room__author">나</div><p className="strategy-room__user-text">{pendingQuestion}</p></div>
             </article>}
             {generating && <div className="strategy-room__waiting" role="status"><span className="strategy-room__spinner"/>답변을 작성하고 있습니다…</div>}
@@ -458,6 +557,11 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           {operation === 'open' && <p role="status" className="strategy-room__waiting">저장된 회의를 불러오는 중…</p>}
         </div>
         <form className="strategy-room__composer" onSubmit={event => { event.preventDefault(); send(question) }}>
+          {selectedIds.length > 0 && <div className="strategy-room__composer-note">
+            <span>다음 질문에 참조 {selectedIds.map(id => '#' + id).join(', ')}</span>
+            <button type="button" className="strategy-room__text-button" disabled={!canSend}
+              onClick={() => setReferences({ meetingId: null, ids: [] })}>모두 해제</button>
+          </div>}
           <div className="strategy-room__input">
             <textarea ref={input} aria-label="전략 상담 질문" rows={2} value={question} maxLength={8000}
               onChange={event => setQuestion(event.target.value)} disabled={!canWrite || !target}
@@ -471,6 +575,8 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
             <button type="submit" aria-label="질문 전송" title="질문 전송" disabled={!canSend || !question.trim()}><Icon name="send"/></button>
           </div>
           <div className="strategy-room__composer-note">
+            {awayFromLatest && timeline.length > 0 && <button type="button" className="strategy-room__text-button"
+              onClick={() => { transcript.current.scrollTop = transcript.current.scrollHeight }}>최신 대화로 이동 ↓</button>}
             <span>{target ? [title, '기준일 ' + target.as_of, '저장 분석과 현재 대화 활용'].join(' · ') : '저장 분석 연결 대기'}</span>
             {canWrite && target && <span>Enter 전송 / Shift+Enter 줄바꿈</span>}
           </div>

@@ -56,7 +56,9 @@
 .risk-sim__presets button, .risk-sim__actions button, .risk-sim__part-actions button { background: #f1f4fa; }
 .risk-sim__actions { margin-top: .85rem; }
 .risk-sim__back { align-self: center; color: var(--sim-accent); padding: .4rem; font-size: .82rem; }
-.risk-sim__actions .risk-sim__primary { flex: 1; }
+.risk-sim__panel .risk-sim__actions .risk-sim__primary { flex: 1; }
+.risk-sim__amount { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); gap: .35rem; align-items: start; }
+.risk-sim__source { background: #edf4fc; color: #3e5270; padding: .42rem .55rem; border-radius: .4rem; font-size: .8rem; }
 .risk-sim__checkbox { display: flex; align-items: center; gap: .4rem; margin-top: .8rem; font-size: .82rem; }
 .risk-sim__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .risk-sim details { margin-top: .85rem; }

@@ -58,14 +58,14 @@ def build_report_content(db: Session, company_id: int, period: str) -> dict:
     )
     decisions = (
         db.query(Decision)
-        .filter(Decision.company_id == company_id)
+        .filter(Decision.company_id == company_id, Decision.deleted_at.is_(None))
         .order_by(Decision.updated_at.desc())
         .limit(10)
         .all()
     )
     followups = (
         db.query(FollowUp)
-        .filter(FollowUp.company_id == company_id)
+        .filter(FollowUp.company_id == company_id, ~FollowUp.decision.has(Decision.deleted_at.is_not(None)))
         .order_by(FollowUp.updated_at.desc())
         .limit(10)
         .all()

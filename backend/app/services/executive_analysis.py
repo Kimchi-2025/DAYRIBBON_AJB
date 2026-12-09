@@ -15,10 +15,11 @@ from ..config import LLM_MONTHLY_TOKEN_BUDGET
 from ..models import AnalysisResult, Company
 from . import llm_provider
 from .strategy_questions import ConsultationQuestion, QUESTION_GUIDANCE, validate_questions
+from . import simulation_strategy
 
 REPORT_STANDARD_VERSION = "AI_MANAGEMENT_REPORT_STANDARD.v1.1"
-REPORT_SCHEMA_VERSION = "1.3"
-PROMPT_VERSION = "7-3-D.1"
+REPORT_SCHEMA_VERSION = "1.4"
+PROMPT_VERSION = "7-4-C"
 SYSTEM_PROMPT_VERSION = "2.2"
 # 저장된 1.2 분석은 프롬프트 해시를 별도로 기록하지 않았다.
 LEGACY_PROMPT_HASH = "4ab64f649b9c91e8f6e839ab3541a89de10c2b08c9f3afca33defbdae753191f"
@@ -138,29 +139,36 @@ class ExecutiveAnalysis(LegacyExecutiveAnalysis):
     consultation_questions: list[ConsultationQuestion]
 
 
+class ExecutiveAnalysisWithSimulations(ExecutiveAnalysis):
+    simulation_recommendations: list[simulation_strategy.Recommendation]
+
+
 def optimize_context(context):
     """중복되는 시나리오별 현금 일정만 공통 근거로 이동한다."""
     optimized = {key: value for key, value in context.items()
                  if key not in {"context_id", "evidence"}}
     optimized["evidence"] = dict(context["evidence"])
-    cash = optimized["evidence"].get("cash_flow", {})
-    scenarios = (cash.get("value") or {})
+    cash = dict(optimized["evidence"].get("cash_flow", {}))
+    scenarios = dict(cash.get("value") or {})
     shared = None
     for name, scenario in scenarios.items():
         if name not in {"confirmed", "base", "investment"} or not isinstance(scenario, dict):
             continue
+        scenarios[name] = scenario = dict(scenario)
         schedules = {key: scenario.pop(key, None) for key in (
             "debt_schedules", "receivable_schedule", "payable_schedule", "scheduled_obligations")}
         if shared is None:
             shared = schedules
     if shared:
         cash["shared_schedules"] = shared
+        cash["value"] = scenarios
+        optimized["evidence"]["cash_flow"] = cash
     return optimized
 
 
 def validate_analysis(payload, context, *, require_questions=False, enforce_question_sentence_limit=True):
     schema = ExecutiveAnalysis if require_questions or "consultation_questions" in payload else LegacyExecutiveAnalysis
-    result = schema.model_validate(payload)
+    result = schema.model_validate({key: value for key, value in payload.items() if key != "simulation_recommendations"})
     valid_ids = {entry["id"] for key, entry in context["evidence"].items()
                  if key != "scenario_reference_registry" and isinstance(entry, dict) and entry.get("id")}
     finance_event_ids = [item.get("evidence_id") for item in
@@ -244,7 +252,7 @@ def _report_llm_configured():
 
 
 def _report_request(input_json, system):
-    schema = ExecutiveAnalysis.model_json_schema()
+    schema = ExecutiveAnalysisWithSimulations.model_json_schema()
     return {
         "model": REPORT_MODEL,
         "messages": [{"role": "system", "content": system},
@@ -301,6 +309,9 @@ def revalidate_archived_response(company_id, digest, context):
     if archived.get("company_id") != company_id or archived.get("context_hash") != digest:
         raise ValueError("Archived response ownership or context hash mismatch.")
     optimized = optimize_context(context)
+    if archived.get("report_schema_version") == "1.4":
+        snapshot = CONTEXT_ARCHIVE_DIR / str(company_id) / f"{digest}.json"
+        optimized["simulation_targets"] = json.loads(snapshot.read_text(encoding="utf-8"))["simulation_targets"]
     input_json = json.dumps(optimized, ensure_ascii=False, sort_keys=True,
                             separators=(",", ":"), default=_context_json_default)
     if _context_hash(context, input_json, generation=archived) != digest:
@@ -383,13 +394,21 @@ def _context_hash(context, input_json, *, generation=None):
 def _load_system_prompt():
     try:
         return (SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()
-                + "\n\n## 추천 상담 질문\n\n" + QUESTION_GUIDANCE)
+                + "\n\n## 추천 상담 질문\n\n" + QUESTION_GUIDANCE
+                + "\n\n## 선택적 시뮬레이션 추천\n"
+                  "simulation_targets에 제시된 유형·변수·ID·단위로 계산 가능한 전략에만 추천 가정을 하나씩 작성하라. "
+                  "근거 ID는 해당 전략에도 포함하라. 실제 일정과 추천 변경일을 구분하고 이유와 가정을 reason에 밝혀라. "
+                  "대상이나 근거가 불명확하면 해당 추천을 생략하고 전체 추천이 없으면 빈 배열을 사용하라. "
+                  "일정 변경에는 date만, 추가 구매·조달에는 date와 value를, 외부 변동에는 value만 사용하고 나머지는 null로 작성하라. "
+                  "투자 정상 집행·보류에는 날짜와 금액 가정을 추가하지 마라. 통화 KRW 금액은 원 단위다.")
     except OSError as exc:
         raise RuntimeError(f"Required executive analysis system prompt is unavailable: {SYSTEM_PROMPT_PATH}") from exc
 
 
-def run_executive_analysis(db, company_id, context, reanalyze=False):
+def run_executive_analysis(db, company_id, context, reanalyze=False, *, user=None):
     optimized = optimize_context(context)
+    targets = simulation_strategy.target_catalog(db, user, context) if user is not None else []
+    optimized["simulation_targets"] = targets
     input_json = json.dumps(optimized, ensure_ascii=False, sort_keys=True,
                             separators=(",", ":"), default=_context_json_default)
     digest = _context_hash(context, input_json)
@@ -427,7 +446,19 @@ def run_executive_analysis(db, company_id, context, reanalyze=False):
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         content = response["choices"][0]["message"]["content"]
         archive_path = _archive_response(company_id, digest, response, content, elapsed_ms)
-        analysis = validate_analysis(json.loads(content), context, require_questions=True)
+        payload = json.loads(content)
+        analysis = validate_analysis(payload, context, require_questions=True)
+        candidates = payload.get("simulation_recommendations")
+        if isinstance(candidates, list):
+            for strategy in analysis["strategies"]:
+                proposed = [item for item in candidates if isinstance(item, dict)
+                            and item.get("strategy_id") == strategy["strategy_id"]]
+                if user is not None and len(proposed) == 1:
+                    verified = simulation_strategy.recommendation_inputs(
+                        db, user, proposed[0], strategy, targets, context["as_of"])
+                    if verified:
+                        strategy["simulation_recommendation"] = {
+                            **verified[0].model_dump(mode="json"), "as_of": context["as_of"]}
         usage = response.get("usage") or {}
         llm_provider._log_call(db, company_id, "ok", model=REPORT_MODEL,
                                prompt_tokens=usage.get("prompt_tokens", 0),

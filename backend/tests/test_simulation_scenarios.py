@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 from app import config
 from app.models import AnalysisResult, Company, StrategyMessage, User
-from app.services import strategy_meeting
+from app.services import executive_analysis, simulation_strategy, strategy_meeting
 
 
 BASE = "/api/simulation"
@@ -14,6 +14,59 @@ def enable_erp(client, headers, monkeypatch):
     response = client.put("/api/company/analysis-settings", headers=headers, json={
         "data_preferences": {"include_erp": True, "allow_generated_data": True, "include_internal": True}})
     assert response.status_code == 200
+
+
+def test_strategy_targets_and_structured_recommendations(client, db, owner_headers, monkeypatch):
+    enable_erp(client, owner_headers, monkeypatch)
+    owner = db.query(User).filter_by(email="owner@dayribbon.demo").one()
+    baseline = client.get(BASE + "/baseline?kind=inventory&material_id=M02", headers=owner_headers).json()
+    basis = baseline["from"]
+    inventory_ref = "inventory:verified"
+    receipt = baseline["options"]["receipts"][0]
+    materials = [{"material_id": item["id"], "material_name": item["name"], "unit": "kg",
+                  "expected_receipts": [{"receipt_id": receipt["id"], "purchase_order_id": receipt["reference"],
+                                         "expected_date": receipt["date"], "expected_qty": receipt["quantity"],
+                                         "unit": "kg"}] if item["id"] == "M02" else []}
+                 for item in baseline["options"]["materials"]]
+    snapshot = {"as_of": basis, "erp_snapshot_as_of": basis, "evidence": {
+        "inventory": {"id": inventory_ref, "value": materials}}}
+    snapshot["simulation_targets"] = simulation_strategy.target_catalog(db, owner, snapshot)
+    recommendation = {"kind": "inventory", "strategy_id": "stock", "variable": "purchase", "target_id": "M02",
+                      "value": 5.125, "unit": "kg", "date": (date.fromisoformat(basis) + timedelta(days=3)).isoformat(),
+                      "reason": "조달 수량 가정", "evidence_ids": [inventory_ref]}
+    target_material = next(item for item in materials if item["material_id"] == "M02")
+    strategy = {"strategy_id": "stock", "name": target_material["material_name"] + " 입고 검토",
+                "actions": ["기존 발주 " + receipt["reference"] + "의 입고 일정 검토"],
+                "simulation_needed": True, "evidence_ids": [inventory_ref]}
+    assert simulation_strategy.recommendation_inputs(db, owner, recommendation, strategy,
+                                                     snapshot["simulation_targets"], basis)
+    schema = executive_analysis._report_request("{}", "test")["response_format"]["json_schema"]["schema"]
+    assert "simulation_recommendations" in schema["required"]
+    for changes in ({"unit": "lot"}, {"target_id": "unknown"}, {"value": -1}, {"date": basis},
+                    {"evidence_ids": ["unverified"]}):
+        assert simulation_strategy.recommendation_inputs(db, owner, {**recommendation, **changes}, strategy,
+                                                         snapshot["simulation_targets"], basis) is None
+
+    monkeypatch.setattr(strategy_meeting, "load_context_snapshot", lambda record: snapshot)
+    def linked(item):
+        record = AnalysisResult(company_id=owner.company_id, analysis_type="strategy", title="검증 분석",
+                                basis_date=basis, details={"report_schema_version": "1.2", "analysis": {"strategies": [item]}})
+        db.add(record)
+        db.commit()
+        response = client.get(BASE + "/baseline", headers=owner_headers,
+                              params={"analysis_result_id": record.id, "strategy_id": item["strategy_id"]})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    legacy = linked(strategy)
+    assert legacy["options"]["material_id"] == "M02"
+    assert legacy["initial_targets"]["receipt_id"] == receipt["id"]
+    assert "initial_inputs" not in legacy
+    assert linked({**strategy, "name": "불명확한 대상", "actions": []})["status"] == "selection_required"
+    new = linked({**strategy, "simulation_recommendation": {**recommendation, "as_of": basis}})
+    assert new["options"]["material_id"] == "M02"
+    assert new["initial_inputs"]["purchase"] == {"date": recommendation["date"], "quantity": "5.125"}
+    assert new["changed"] == new["baseline"]  # 추천은 입력에만 들어가며 기준 전망은 보존한다.
 
 
 def test_cash_baseline_changes_and_saved_result(client, owner_headers, viewer_headers, monkeypatch):

@@ -440,6 +440,12 @@ class Decision(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     analysis_result_id: Mapped[int] = mapped_column(ForeignKey("analysis_results.id"), nullable=True)
+    strategy_id: Mapped[str | None] = mapped_column(String(100))
+    meeting_id: Mapped[int | None] = mapped_column(ForeignKey("strategy_meetings.id", name="fk_decision_meeting"))
+    simulation_id: Mapped[int | None] = mapped_column(ForeignKey("simulation_runs.id", name="fk_decision_simulation"))
+    title: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    execution_plan: Mapped[str | None] = mapped_column(Text)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
     status: Mapped[str] = mapped_column(String(20), default="검토 대기")
     decision: Mapped[str] = mapped_column(String(20), default="")  # 수용/보류/미수용
     reason: Mapped[str] = mapped_column(Text, default="")
@@ -459,6 +465,10 @@ class FollowUp(Base):
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[str | None] = mapped_column(Text)
+    kpi: Mapped[str | None] = mapped_column(String(300))
+    target: Mapped[str | None] = mapped_column(String(300))
     status: Mapped[str] = mapped_column(String(20), default="등록")  # 등록/진행 중/완료
     assignee: Mapped[str] = mapped_column(String(100), default="")
     due_date: Mapped[str] = mapped_column(String(20), default="")

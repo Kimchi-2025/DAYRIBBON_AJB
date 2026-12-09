@@ -109,36 +109,56 @@ class SimulationParams(BaseModel):
     revenue_change_pct: float = Field(default=-3.0, description="매출 변동률 %")
 
 
-class DecisionCreate(BaseModel):
-    analysis_result_id: Optional[int] = None
+class DecisionLinks(BaseModel):
+    analysis_result_id: Optional[int] = Field(None, gt=0)
+    strategy_id: Optional[str] = Field(None, min_length=1, max_length=100)
+    meeting_id: Optional[int] = Field(None, gt=0)
+    simulation_id: Optional[int] = Field(None, gt=0)
+
+
+class DecisionCreate(DecisionLinks):
+    title: str = Field("", max_length=300)
+    execution_plan: str = ""
     status: str = "검토 대기"
     decision: str = ""
     reason: str = ""
-    assignee: str = ""
+    assignee: str = Field("", max_length=100)
     due_date: str = ""
 
 
 class DecisionUpdate(BaseModel):
+    confirm_incomplete: bool = False
+    title: Optional[str] = Field(None, max_length=300)
+    execution_plan: Optional[str] = None
     status: Optional[str] = None
     decision: Optional[str] = None
     reason: Optional[str] = None
-    assignee: Optional[str] = None
+    assignee: Optional[str] = Field(None, max_length=100)
     due_date: Optional[str] = None
 
 
 class FollowUpCreate(BaseModel):
     decision_id: Optional[int] = None
     analysis_result_id: Optional[int] = None
-    title: str
-    assignee: str = ""
+    title: str = Field(min_length=1, max_length=300)
+    description: str = ""
+    result: str = ""
+    kpi: str = Field("", max_length=300)
+    target: str = Field("", max_length=300)
+    status: str = "등록"
+    assignee: str = Field("", max_length=100)
     due_date: str = ""
 
 
 class FollowUpUpdate(BaseModel):
     status: Optional[str] = None
-    assignee: Optional[str] = None
+    assignee: Optional[str] = Field(None, max_length=100)
     due_date: Optional[str] = None
-    title: Optional[str] = None
+    title: Optional[str] = Field(None, min_length=1, max_length=300)
+    description: Optional[str] = None
+    result: Optional[str] = None
+    kpi: Optional[str] = Field(None, max_length=300)
+    target: Optional[str] = Field(None, max_length=300)
 
 
 class NotificationSettingUpdate(BaseModel):

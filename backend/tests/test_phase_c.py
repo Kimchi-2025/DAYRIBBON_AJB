@@ -12,10 +12,10 @@ import pytest
 from app.database import SessionLocal
 from app.models import (
     AnalysisJob, AnalysisResult, Company, CustomerMonthly, FinancialMonthly,
-    LlmCall, MarketSeries,
+    LlmCall, MarketSeries, RiskAlert,
 )
 from app.services import llm_provider
-from app.services.analysis_engine import run_pipeline
+from app.services.analysis_engine import _mk_alert, run_pipeline
 from app.services.kpi_service import compute_kpi_report
 from app.services.risk_service import assess_risks
 
@@ -354,6 +354,45 @@ def test_pipeline_job_records(db):
     assert job and job.status in ("done", "failed")
     assert job.dedup_key.startswith("upload:")
     assert job.finished_at is not None
+
+
+def test_alert_dedup_updates_same_period_and_preserves_acknowledgement(db):
+    company = _company(db)
+    key = "risk:revenue:2099-09"
+    first = _mk_alert(db, company.id, "S1", "revenue", "revenue drop", "value 1",
+                      related_type=key)
+    db.flush()
+    first.status = "acknowledged"
+    db.flush()
+
+    repeated = _mk_alert(db, company.id, "S1", "revenue", "revenue drop updated", "value 2",
+                         related_type=key)
+    assert repeated is None
+    db.flush()
+    assert db.query(RiskAlert).filter_by(company_id=company.id, related_type=key).count() == 1
+    db.refresh(first)
+    assert first.status == "acknowledged"
+    assert first.title == "revenue drop updated" and first.message == "value 2"
+
+    changed = _mk_alert(db, company.id, "S2", "revenue", "revenue drop", "severity raised",
+                        related_type=key)
+    assert changed is not None
+    db.flush()
+    assert db.query(RiskAlert).filter_by(company_id=company.id, related_type=key).count() == 2
+
+
+def test_alert_list_summary_matches_status_actions(client, owner_headers):
+    response = client.get("/api/alerts", headers=owner_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["summary"]["unread"] == sum(item["status"] == "unread" for item in data["items"])
+    unread = next((item for item in data["items"] if item["status"] == "unread"), None)
+    if unread:
+        updated = client.patch(f"/api/alerts/{unread['id']}", headers=owner_headers,
+                               json={"status": "acknowledged"})
+        assert updated.status_code == 200
+        refreshed = client.get("/api/alerts", headers=owner_headers).json()
+        assert refreshed["summary"]["unread"] == data["summary"]["unread"] - 1
 
 
 # ---------- API ----------

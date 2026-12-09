@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle } from '../components/ui'
 import StrategyMeetingRoom from '../components/StrategyMeetingRoom'
+import DecisionLink from '../components/DecisionLink'
 
 const LABELS = {
   current_situation: '현재 경영 상황', key_kpis: '핵심 KPI', priority_issue_ids: '우선 이슈', decisions_for_ceo: 'CEO 검토 사항', evidence_ids: '분석 근거',
@@ -45,7 +46,8 @@ export default function AiAnalysis() {
   const canRun = ['OWNER', 'ADMIN', 'MEMBER'].includes(user?.role)
   const [tab, setTab] = useState(() => search.get('tab') === 'room' ? 'room' : 'diagnosis')
   const meetingId = search.get('meeting_id')
-  const [section, setSection] = useState('issues')
+  const linkedAnalysisId = search.get('analysis_result_id')
+  const [section, setSection] = useState(() => search.has('strategy_id') ? 'strategies' : 'issues')
   const [basisDate, setBasisDate] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -53,10 +55,10 @@ export default function AiAnalysis() {
   const [error, setError] = useState('')
   const [empty, setEmpty] = useState(false)
 
-  const loadResult = async (date = '') => {
+  const loadResult = async (date = '', id = '') => {
     setLoading(true); setError(''); setEmpty(false)
     try {
-      const q = date ? `?as_of=${encodeURIComponent(date)}` : ''
+      const q = id ? `?analysis_result_id=${encodeURIComponent(id)}` : date ? `?as_of=${encodeURIComponent(date)}` : ''
       const data = await api(`/api/management-analysis/ai-analysis${q}`)
       setResult(data); setBasisDate(data.as_of || '')
     } catch (e) {
@@ -65,7 +67,7 @@ export default function AiAnalysis() {
       else setError(e.message)
     } finally { setLoading(false) }
   }
-  useEffect(() => { loadResult() }, [])
+  useEffect(() => { loadResult('', linkedAnalysisId) }, [linkedAnalysisId])
 
   const createAnalysis = async () => {
     if (!basisDate || running) return

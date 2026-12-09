@@ -63,7 +63,8 @@ def _executive_record(record):
 
 
 @router.get("/ai-analysis")
-def get_ai_analysis(as_of: date | None = None, user: User = Depends(get_current_user),
+def get_ai_analysis(as_of: date | None = None, analysis_result_id: int | None = None,
+                    user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
     if not user.company_id:
         raise HTTPException(400, "활성 기업이 없습니다.")
@@ -71,6 +72,8 @@ def get_ai_analysis(as_of: date | None = None, user: User = Depends(get_current_
                                                 analysis_type="strategy")
     if as_of:
         query = query.filter_by(basis_date=as_of.isoformat())
+    if analysis_result_id is not None:
+        query = query.filter_by(id=analysis_result_id)
     record = next((item for item in query.order_by(AnalysisResult.created_at.desc()).all()
                    if isinstance((item.details or {}).get("analysis"), dict)
                    and (item.details or {}).get("report_schema_version")), None)
@@ -99,7 +102,7 @@ def create_ai_analysis(as_of: date, reanalyze: bool = False,
         )
         context = build_ai_analysis_context(company_context, summary_result)
         context_ms = round((time.perf_counter() - context_started) * 1000)
-        result = run_executive_analysis(db, user.company_id, context, reanalyze)
+        result = run_executive_analysis(db, user.company_id, context, reanalyze, user=user)
         return {"reused": result["reused"], "result_id": result["record"].id,
                 "analysis": result["result"], "model": result["record"].engine[4:],
                 "reasoning_effort": result["record"].details.get("reasoning_effort"),

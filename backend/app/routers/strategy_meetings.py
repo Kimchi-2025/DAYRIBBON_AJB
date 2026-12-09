@@ -19,6 +19,7 @@ class CreateMeeting(BaseModel):
 
 class SendMessage(BaseModel):
     content: str = Field(min_length=1, max_length=8000)
+    simulation_ids: list[int] = Field(default_factory=list, max_length=20)
 
     @field_validator("content")
     @classmethod
@@ -52,14 +53,16 @@ def header(record):
 def detail(db, user, record):
     analysis = service.analysis_for(db, user.company_id, record.analysis_result_id)
     messages = db.query(StrategyMessage).filter_by(meeting_id=record.id).order_by(StrategyMessage.id).all()
+    simulations = simulation_links.meeting_runs(db, user, record)
     return {**header(record), "as_of": analysis.basis_date,
             "financial_period": analysis.details.get("financial_period"),
             "strategies": analysis.details["analysis"].get("strategies", []),
             "key_issues": analysis.details["analysis"].get("key_issues", []),
             "selected_strategy": service.selected_strategy(analysis, record.strategy_id),
-            "simulations": simulation_links.meeting_runs(db, user, record),
+            "simulations": simulations,
             "messages": [{"id": m.id, "role": m.role, "content": m.content, "status": m.status,
-                          "created_by": m.created_by, "created_at": m.created_at,
+                          "created_by": m.created_by, "created_at": simulation_links.utc_timestamp(m.created_at),
+                          "simulation_ids": simulation_links.message_simulation_ids(m, simulations),
                           "metadata": m.metadata_json} for m in messages]}
 
 
@@ -110,7 +113,7 @@ def send(meeting_id: int, body: SendMessage, user: User = Depends(get_current_us
     membership(db, user, True)
     record = get_meeting(db, user, meeting_id)
     analysis = service.analysis_for(db, user.company_id, record.analysis_result_id)
-    service.send(db, record, analysis, user, body.content)
+    service.send(db, record, analysis, user, body.content, body.simulation_ids)
     db.refresh(record)
     return detail(db, user, record)
 
@@ -134,4 +137,4 @@ def attach_simulation(meeting_id: int, simulation_id: int, user: User = Depends(
             db.rollback()
             if db.get(MeetingSimulation, key) is None:
                 raise
-    return simulation_links.summarize(run)
+    return simulation_links.summarize(run, db.get(MeetingSimulation, key).created_at)

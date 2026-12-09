@@ -8,7 +8,7 @@ from ..deps import WRITE_ROLES, get_current_user
 from ..models import Company, Membership, SimulationRun, User
 from ..schemas import SimulationParams
 from ..services.simulation import run_simulation
-from ..services import simulation_links, simulation_scenarios as scenarios, strategy_meeting
+from ..services import simulation_links, simulation_scenarios as scenarios, simulation_strategy, strategy_meeting
 
 router = APIRouter(prefix="/api/simulation", tags=["simulation"])
 
@@ -95,9 +95,22 @@ def baseline(kind: scenarios.Kind | None = None, material_id: str | None = Query
     _membership(db, user)
     ref, strategy = _strategy_link(db, user, analysis_result_id, strategy_id, meeting_id)
     link = {"analysis_result_id": analysis_result_id, "strategy_id": strategy_id, "meeting_id": meeting_id}
+    snapshot = None
+    recommendation = None
+    if strategy:
+        record = strategy_meeting.analysis_for(db, user.company_id, analysis_result_id)
+        try:
+            snapshot = strategy_meeting.load_context_snapshot(record)
+        except (HTTPException, OSError, ValueError):
+            pass  # 원본 근거를 검증하지 못했으면 직접 선택하도록 한다.
+        stored = strategy.get("simulation_recommendation")
+        if isinstance(stored, dict) and stored.get("as_of") == ref["analysis_as_of"] and snapshot:
+            recommendation = simulation_strategy.recommendation_inputs(
+                db, user, {k: v for k, v in stored.items() if k != "as_of"}, strategy,
+                snapshot.get("simulation_targets") or [], ref["analysis_as_of"])
     raw = (strategy or {}).get("simulation_inputs")
-    proposed = None
-    if isinstance(raw, dict) and raw.get("as_of") == ref["analysis_as_of"]:
+    proposed = recommendation[1] if recommendation else None
+    if not proposed and isinstance(raw, dict) and ref and raw.get("as_of") == ref["analysis_as_of"]:
         try:
             proposed = TypeAdapter(scenarios.ScenarioInputs).validate_python(
                 {**{key: value for key, value in raw.items() if key != "as_of"}, **link})
@@ -105,7 +118,8 @@ def baseline(kind: scenarios.Kind | None = None, material_id: str | None = Query
             pass
     kind = kind or (proposed.kind if proposed else _preferred_kind(strategy))
     proposal_verified = False
-    if proposed and proposed.kind == kind and material_id is None and scope is None:
+    if (proposed and proposed.kind == kind and material_id is None and scope is None
+            and (kind != "inventory" or proposed.material_id)):
         try:
             checked = scenarios.calculate(db, user, proposed)
             proposal_verified = checked.get("from") == ref["analysis_as_of"] and checked["status"] == "available"
@@ -119,6 +133,29 @@ def baseline(kind: scenarios.Kind | None = None, material_id: str | None = Query
     result = _calculate(db, user, inputs, ref)
     if proposal_verified and result.get("from") == ref["analysis_as_of"]:
         result["initial_inputs"] = proposed.model_dump(mode="json", exclude=set(link))
+        if recommendation:
+            result["recommendation_reason"] = recommendation[0].reason
+    elif strategy and result["status"] == "available":
+        related_issues = [issue for issue in record.details["analysis"].get("key_issues", ())
+                          if issue.get("issue_id") in strategy.get("issue_ids", ())]
+        targets = simulation_strategy.legacy_targets(strategy, snapshot, result, related_issues)
+        if kind == "inventory" and not material_id:
+            material = targets.get("material_id")
+            if material:
+                if result["options"]["material_id"] != material:
+                    result = _calculate(db, user, inputs.model_copy(update={"material_id": material}), ref)
+                if result["status"] == "available":
+                    valid_receipts = {item["id"] for item in result["options"]["receipts"]}
+                    if targets.get("receipt_id") not in valid_receipts:
+                        targets.pop("receipt_id", None)
+            else:
+                # 계산 엔진의 기본 항목은 선택 목록을 만드는 데만 사용한다.
+                result = {"status": "selection_required", "kind": kind, "strategy": ref, "from": result["from"],
+                          "choices": result["options"]["materials"], "scope": inputs.scope}
+        if kind == "inventory" and material_id and targets.get("material_id") != material_id:
+            targets = {}
+        if targets:
+            result["initial_targets"] = targets
     return result
 
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import audit, get_current_user, require_admin, require_write
 from ..models import (
-    Notification, NotificationDelivery, NotificationSetting, RiskAlert, User,
+    AnalysisJob, Notification, NotificationDelivery, NotificationSetting, RiskAlert, User,
 )
 from ..schemas import NotificationSettingUpdate
 
@@ -16,29 +16,40 @@ SEVERITY_ORDER = {"심각": 0, "위험": 1, "주의": 2, "관심": 3, "정상": 
 
 @router.get("/alerts")
 def list_alerts(status: str | None = None, severity: str | None = None,
+                category: str | None = None,
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    q = db.query(RiskAlert).filter(RiskAlert.company_id == user.company_id)
+    base = db.query(RiskAlert).filter(RiskAlert.company_id == user.company_id)
+    all_rows = base.order_by(RiskAlert.created_at.desc()).all()
+    unread = sum(a.status == "unread" for a in all_rows)
+    acknowledged = len(all_rows) - unread
+    urgent = sum(a.status == "unread" and a.severity in ("심각", "위험") for a in all_rows)
+    major = sum(a.status != "acknowledged" and a.severity in ("심각", "위험", "주의") for a in all_rows)
+    q = base
     if status:
         q = q.filter(RiskAlert.status == status)
     if severity:
         q = q.filter(RiskAlert.severity == severity)
-    rows = q.order_by(RiskAlert.created_at.desc()).limit(100).all()
+    if category:
+        q = q.filter(RiskAlert.category == category)
+    rows = q.order_by(RiskAlert.created_at.desc()).all()
     rows.sort(key=lambda a: (SEVERITY_ORDER.get(a.severity, 9),
-                             a.created_at), reverse=False)
+                             -(a.created_at.timestamp() if a.created_at else 0)))
+    last_job = db.query(AnalysisJob).filter(
+        AnalysisJob.company_id == user.company_id,
+        AnalysisJob.status == "done",
+    ).order_by(AnalysisJob.finished_at.desc(), AnalysisJob.id.desc()).first()
     return {
+        "summary": {"total": len(all_rows), "unread": unread, "acknowledged": acknowledged,
+                    "urgent": urgent, "major": major,
+                    "last_monitored_at": last_job.finished_at.isoformat() if last_job and last_job.finished_at else None},
+        "categories": sorted({a.category for a in all_rows if a.category}),
         "items": [{
             "id": a.id, "severity": a.severity, "category": a.category,
             "title": a.title, "message": a.message, "status": a.status,
             "related_type": a.related_type, "related_id": a.related_id,
+            "basis_date": a.related_type.rsplit(":", 1)[-1] if a.related_type.startswith("risk:") else None,
             "created_at": a.created_at.isoformat() if a.created_at else "",
         } for a in rows],
-        "severity_rules": {
-            "fx": "환율 전월 대비: ≥2% 주의 / ≥4% 위험 / ≥6% 심각 (외화결제 비중 높으면 상향)",
-            "op_margin": "영업이익률 전년동월 대비 하락: ≥2%p 주의 / ≥4%p 위험",
-            "revenue": "매출 전년동기: <-2% 주의 / <-5% 위험",
-            "material": "원자재비/매출 ≥62% 주의",
-            "customer": "최대 거래처 의존도 ≥40% 관심",
-        },
     }
 
 

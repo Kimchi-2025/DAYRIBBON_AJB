@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import { Badge, Card, EmptyState, ErrorBox, Loading } from '../components/ui'
 import MonthlyReport from '../components/MonthlyReport'
 import LegacyReportContent from '../components/LegacyReportContent'
+import DecisionLink from '../components/DecisionLink'
 
 export default function Reports() {
   const { user } = useAuth()
@@ -71,6 +72,10 @@ export default function Reports() {
     <div className="flex flex-wrap justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"><div className="flex items-center gap-3"><span className="text-slate-500">저장된 보고서</span><select aria-label="저장된 보고서 선택" disabled={!reports.length || genning} value={detail?.id || ''} onChange={e => openDetail(e.target.value)} className="max-w-md rounded-md border border-slate-200 px-3 py-2"><option value="" disabled>보고서 없음</option>{reports.map(r => <option key={r.id} value={r.id}>{r.report_type === 'ai_monthly_editor' ? 'AI 전문' : '규칙 기반 데모'} · {r.title} · {r.created_at?.slice(0, 16).replace('T', ' ')}</option>)}</select></div>{detail?.has_pdf && <button onClick={downloadPdf} className="text-brand-700 font-semibold">기존 PDF 다운로드 ↓</button>}</div>
     <p className="text-xs text-slate-500" role="status">{genning ? '저장된 심층 분석을 월간 보고서로 편집하고 있습니다. 완료까지 잠시 기다려 주세요.' : readiness ? readiness.available ? '생성 준비 완료 · 기존 심층 분석과 당시 저장 자료를 사용합니다. 생성 버튼 클릭 시 AI가 실행됩니다.' : readiness.reason : period ? '생성 가능 여부 확인 중…' : '보고서 대상 월을 선택하세요.'}</p>
     <ErrorBox error={error}/>{msg && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
-    {loading ? <Loading/> : detail ? <Card className="p-4 lg:p-6">{detail.content?.report_type === 'ai_monthly_editor' && detail.content?.report ? <MonthlyReport detail={detail}/> : <><div className="mb-5 flex justify-between items-center"><h2 className="text-lg font-bold">{detail.title}</h2><Badge tone="purple">기존 규칙 기반 데모</Badge></div><LegacyReportContent detail={detail}/></>}</Card> : <Card className="p-8"><EmptyState title="선택한 월의 보고서가 없습니다" desc="저장된 심층 분석이 있으면 전문 보고서 생성 버튼으로 편집을 시작하세요."/></Card>}
+    {loading ? <Loading/> : detail ? <Card className="p-4 lg:p-6">{detail.content?.report_type === 'ai_monthly_editor' && detail.content?.report ? <>
+      {detail.content.metadata?.analysis_result_id && <div className="mb-3 flex justify-end">
+        <DecisionLink analysisId={detail.content.metadata.analysis_result_id}/></div>}
+      <MonthlyReport detail={detail}/>
+    </> : <><div className="mb-5 flex justify-between items-center"><h2 className="text-lg font-bold">{detail.title}</h2><Badge tone="purple">기존 규칙 기반 데모</Badge></div><LegacyReportContent detail={detail}/></>}</Card> : <Card className="p-8"><EmptyState title="선택한 월의 보고서가 없습니다" desc="저장된 심층 분석이 있으면 전문 보고서 생성 버튼으로 편집을 시작하세요."/></Card>}
   </div>
 }

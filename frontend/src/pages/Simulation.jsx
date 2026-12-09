@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, R
 import { api, fmtDate, fmtNum, fmtWon } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading } from '../components/ui'
+import DecisionLink from '../components/DecisionLink'
 import './Simulation.css'
 
 const tabs = { cash: '자금 및 투자', inventory: '재고 및 공급망', external: '외부환경 위험' }
@@ -33,10 +34,25 @@ const required = (value, label) => {
   if (value == null || value === '') throw new Error(label + '을(를) 입력하세요.')
   return value
 }
+const moneyUnits = { 원: 0, 만원: 4, 억원: 8 }
+function wonInput(value, label) {
+  const raw = String(required(value, label))
+  const amount = Number(raw)
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount > 1e14) {
+    throw new Error(label + '은(는) 원 단위까지 정확하게 입력하세요.')
+  }
+  return amount
+}
+const displayMoney = value => {
+  const magnitude = Math.abs(value)
+  return magnitude >= 1e8 ? fmtNum(value / 1e8, 2) + '억원'
+    : magnitude >= 1e4 ? fmtNum(value / 1e4, 2) + '만원' : fmtNum(value, 2) + '원'
+}
 
 function validateResult(data, kind) {
   const validKind = data && Object.hasOwn(tabs, data.kind) && (!kind || data.kind === kind)
   if (validKind && data.status === 'unavailable' && typeof data.reason === 'string') return data
+  if (validKind && data.kind === 'inventory' && data.status === 'selection_required' && Array.isArray(data.choices)) return data
   const options = data?.options
   const validOptions = data?.kind === 'cash'
     ? ['capex_plan', 'receivable', 'payable'].every(key => Array.isArray(options?.[key]))
@@ -50,8 +66,8 @@ function validateResult(data, kind) {
   return data
 }
 
-function draftFromInputs(inputs) {
-  if (!inputs) return emptyDraft()
+function draftFromInputs(inputs, targets) {
+  if (!inputs) return targets ? { ...emptyDraft(), ...targets, capex_mode: '' } : emptyDraft()
   const { financing, capex, collection, payment, receipt, purchase, ...external } = inputs
   return { ...emptyDraft(), ...external,
     funding_amount: financing?.amount, funding_date: financing?.date,
@@ -66,17 +82,17 @@ function draftFromInputs(inputs) {
 function makeInputs(kind, draft, baseline, link) {
   const inputs = { ...link, kind }
   if (kind === 'cash') {
-    const dateChange = key => draft[key + '_id'] ? {
-      id: draft[key + '_id'], date: required(draft[key + '_date'], '변경일'),
+    const dateChange = key => draft[key + '_id'] && draft[key + '_date'] ? {
+      id: draft[key + '_id'], date: draft[key + '_date'],
     } : null
     if (draft.funding_amount || draft.funding_date) inputs.financing = {
-      amount: Number(required(draft.funding_amount, '조달 금액')), date: required(draft.funding_date, '조달일'),
+      amount: wonInput(draft.funding_amount, '조달 금액'), date: required(draft.funding_date, '조달일'),
     }
-    if (draft.capex_id) {
+    if (draft.capex_id && draft.capex_mode) {
       inputs.capex = { id: draft.capex_id, mode: draft.capex_mode }
       if (draft.capex_mode === 'move') inputs.capex.date = required(draft.capex_date, '변경 지급일')
       if (draft.capex_mode === 'split') inputs.capex.payments = draft.capex_parts.map(part => ({
-        amount: Number(required(part.amount, '분할 금액')), date: required(part.date, '분할 지급일'),
+        amount: wonInput(part.amount, '분할 금액'), date: required(part.date, '분할 지급일'),
       }))
     }
     inputs.collection = dateChange('collection')
@@ -84,7 +100,7 @@ function makeInputs(kind, draft, baseline, link) {
   } else if (kind === 'inventory') {
     inputs.material_id = baseline.options.material_id
     inputs.scope = baseline.options.scope
-    if (draft.receipt_id) inputs.receipt = { id: draft.receipt_id, parts: draft.receipt_parts.map(part => ({
+    if (draft.receipt_id && draft.receipt_parts.some(part => part.date || part.quantity)) inputs.receipt = { id: draft.receipt_id, parts: draft.receipt_parts.map(part => ({
       quantity: required(part.quantity, '입고 수량'), date: required(part.date, '입고 예정일'),
     })) }
     if (draft.purchase_quantity || draft.purchase_date) inputs.purchase = {
@@ -93,7 +109,7 @@ function makeInputs(kind, draft, baseline, link) {
   } else {
     inputs.months = Number(required(draft.months, '적용 기간'))
     for (const [key] of shocks) inputs[key] = optionalNumber(draft[key]) ?? 0
-    for (const [key] of bases) inputs[key] = optionalNumber(draft[key])
+    for (const [key, label] of bases) inputs[key] = draft[key] == null || draft[key] === '' ? null : wonInput(draft[key], label)
   }
   return inputs
 }
@@ -146,7 +162,7 @@ export default function Simulation() {
     api(baselineUrl, { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return
       const verified = validateResult(data, requestedKind)
-      setDraft(draftFromInputs(verified.initial_inputs))
+      setDraft(draftFromInputs(verified.initial_inputs, verified.initial_targets))
       setBaselineRequest({ url: baselineUrl, data: verified })
     }).catch(err => {
       if (!controller.signal.aborted) setBaselineRequest({ url: baselineUrl, error: err.message })
@@ -185,7 +201,7 @@ export default function Simulation() {
   }, [])
 
   const update = changes => setDraft(previous => ({ ...previous, ...changes }))
-  const reset = () => { setDraft(emptyDraft()); setError('') }
+  const reset = () => { setDraft(draftFromInputs(null, baseline?.initial_targets)); setError('') }
   const activeResult = result?.url === baselineUrl ? result.data : null
   const resultData = archived || (openingSaved ? null : activeResult || baseline)
   const strategy = resultData?.strategy || baseline?.strategy
@@ -234,7 +250,7 @@ export default function Simulation() {
     setError('')
     try {
       await api('/api/strategy-meetings/' + encodeURIComponent(meetingId) + '/simulations/' + resultData.id, { method: 'PUT' })
-      navigate(returnPath)
+      navigate(returnPath, { state: { meetingId: Number(meetingId), attachedSimulationId: resultData.id } })
     } catch (err) { setError(err.message) }
     finally { setRunning(false) }
   }
@@ -273,10 +289,11 @@ export default function Simulation() {
       {resultData?.from && strategy.analysis_as_of && resultData.from !== strategy.analysis_as_of &&
         <p>기준일이 다릅니다. 전략 분석은 {strategy.analysis_as_of}, 두 시뮬레이션 전망은 {resultData.from} 데이터 기준입니다.</p>}
     </div>}
-    {returnPath && <div className="risk-sim__actions">
-      <Link className="risk-sim__back" to={returnPath}>기존 회의로 돌아가기</Link>
-      {resultData?.id && resultData.strategy?.meeting_id === Number(meetingId) && <button type="button"
-        className="risk-sim__primary" disabled={running || dirty} onClick={attachToMeeting}>결과를 AI 회의실로 가져가기</button>}
+    {(returnPath || resultData?.id) && <div className="risk-sim__actions">
+      {returnPath && <Link className="risk-sim__back" to={returnPath}>기존 회의로 돌아가기</Link>}
+      {returnPath && resultData?.id && resultData.strategy?.meeting_id === Number(meetingId) && <button type="button"
+        className="risk-sim__primary" disabled={!canSave || running || dirty} onClick={attachToMeeting}>결과 첨부 후 회의로 돌아가기</button>}
+      {resultData?.id && !dirty && <DecisionLink simulationId={resultData.id}/>}
     </div>}
     <nav className="risk-sim__tabs" aria-label="위험 시뮬레이션 분류">
       {Object.entries(tabs).map(([key, title]) => <button type="button" key={key} aria-pressed={kind === key && !archived}
@@ -289,10 +306,18 @@ export default function Simulation() {
         <form onSubmit={run}>
           <h2>시나리오 조건</h2>
           {archived ? <p className="risk-sim__muted">저장 시점의 계산 결과를 보고 있습니다. 현재 화면에서 새 조건으로 계산할 수 있습니다.</p>
-            : loading ? <Loading /> : baseline?.status === 'available' && <fieldset disabled={running}>
+            : loading ? <Loading /> : baseline?.status === 'selection_required'
+              ? <label className="risk-sim__field">검토할 원자재
+                <select value="" onChange={event => setMaterial(event.target.value)}>
+                  <option value="" disabled>대상을 선택하세요</option>
+                  {baseline.choices.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
+                </select>
+              </label> : baseline?.status === 'available' && <fieldset disabled={running}>
+              {baseline.recommendation_reason && <p className="risk-sim__notice"><strong>AI 추천 가정</strong> · {baseline.recommendation_reason}</p>}
               {kind === 'cash' && <CashFields data={baseline} draft={draft} update={update} />}
               {kind === 'inventory' && <InventoryFields data={baseline} draft={draft} update={update}
-                onMaterial={value => { setMaterial(value); reset() }} onScope={value => { setScope(value); reset() }} />}
+                onMaterial={value => { setMaterial(value); reset() }}
+                onScope={value => { setMaterial(baseline.options.material_id); setScope(value); reset() }} />}
               {kind === 'external' && <><ErrorBox error={presetError} />
                 <ExternalFields data={baseline} draft={draft} update={update} presets={presets} /></>}
               {canSave && meetingId && <p className="risk-sim__muted">계산 결과를 저장합니다. 저장 후 회의에 첨부할 수 있습니다.</p>}
@@ -321,8 +346,30 @@ function Input({ label, value, onChange, hint, ...props }) {
 }
 
 function Amount({ label, value, onChange, placeholder, hint }) {
-  return <Input label={label} type="number" min="0" step="1" value={value} onChange={onChange}
-    placeholder={placeholder} hint={[hint, value ? fmtWon(value) + ' · ' + fmtNum(value) + '원' : null].filter(Boolean).join(' · ')} />
+  const [unit, setUnit] = useState('원')
+  const [editing, setEditing] = useState(null)
+  const digits = moneyUnits[unit]
+  const invalid = value === 'invalid'
+  const displayed = value == null || value === '' || invalid ? '' : Number(value).toLocaleString('ko-KR', { maximumFractionDigits: 0 })
+  const inUnit = displayed && (Number(value) / 10 ** digits).toLocaleString('ko-KR', { maximumFractionDigits: digits })
+  return <div className="risk-sim__amount">
+    <Input label={label.replace(/ \(원\)$/, '')} inputMode="decimal" value={editing ?? inUnit}
+      placeholder={typeof placeholder === 'number' ? String(placeholder / 10 ** digits) : placeholder}
+      aria-invalid={invalid}
+      onBlur={() => { if (!invalid) setEditing(null) }}
+      onChange={raw => {
+        setEditing(raw)
+        const stripped = raw.replace(/,/g, '').trim()
+        const match = /^(\d+)(?:\.(\d*))?$/.exec(stripped)
+        onChange(!stripped ? '' : match && (match[2]?.length || 0) <= digits
+          ? (match[1] + (match[2] || '').padEnd(digits, '0')).replace(/^0+(?=\d)/, '') : 'invalid')
+      }}
+      hint={invalid ? '원보다 작은 단위는 입력할 수 없습니다.' : [hint, displayed && displayed + '원'].filter(Boolean).join(' · ')} />
+    <label className="risk-sim__field"><span>단위</span><select aria-label={label + ' 입력 단위'} value={unit}
+      onChange={event => { setEditing(null); setUnit(event.target.value) }}>
+      {Object.keys(moneyUnits).map(key => <option key={key}>{key}</option>)}
+    </select></label>
+  </div>
 }
 
 function Pick({ items = [], value, onChange, label, unit }) {
@@ -356,17 +403,20 @@ function Parts({ parts, onChange, amountKey, unit }) {
 
 function CashFields({ data, draft, update }) {
   const choices = data.options
-  const displayedPlan = choices.capex_plan.find(item => item.id === draft.capex_id) || choices.capex_plan[0]
+  const displayedPlan = choices.capex_plan.find(item => item.id === draft.capex_id) ||
+    (!data.strategy && choices.capex_plan.length === 1 ? choices.capex_plan[0] : null)
   return <>
-    {choices.capex_plan.length > 0 && <div className="risk-sim__presets">
-      <button type="button" onClick={() => update({ capex_id: choices.capex_plan[0].id, capex_mode: 'execute' })}>설비투자 정상 집행</button>
-      <button type="button" onClick={() => update({ capex_id: choices.capex_plan[0].id, capex_mode: 'hold' })}>투자 보류</button>
+    <p className="risk-sim__source">기업 기준 · 보유 현금 {data.baseline.opening != null ? displayMoney(data.baseline.opening) : '자료 없음'}
+      {' · '}최소 운영자금 {data.threshold != null ? displayMoney(data.threshold) : '자료 없음'}</p>
+    {displayedPlan && <div className="risk-sim__presets">
+      <button type="button" onClick={() => update({ capex_id: displayedPlan.id, capex_mode: 'execute' })}>설비투자 정상 집행</button>
+      <button type="button" onClick={() => update({ capex_id: displayedPlan.id, capex_mode: 'hold' })}>투자 보류</button>
     </div>}
     <h3>추가 자금 조달</h3>
     <Amount label="조달 금액 (원)" value={draft.funding_amount} onChange={funding_amount => update({ funding_amount })} />
     <Input label="확보 예정일" type="date" max={data.to} value={draft.funding_date} onChange={funding_date => update({ funding_date })} />
     <h3>설비투자</h3>
-    {displayedPlan && <p className="risk-sim__muted">기존 계획 {fmtWon(displayedPlan.amount)} · {displayedPlan.date}</p>}
+    {displayedPlan && <p className="risk-sim__source">기존 계획 {displayMoney(displayedPlan.amount)} · {displayedPlan.date}</p>}
     <Pick items={choices.capex_plan} value={draft.capex_id} onChange={capex_id => {
       const plan = choices.capex_plan.find(item => item.id === capex_id)
       update({ capex_id, capex_date: plan?.date, capex_parts: [{ date: plan?.date }, {}] })
@@ -374,6 +424,7 @@ function CashFields({ data, draft, update }) {
     {draft.capex_id && <>
       <label className="risk-sim__field">집행 방식
         <select value={draft.capex_mode} onChange={e => update({ capex_mode: e.target.value })}>
+          <option value="">변경 가정 선택</option>
           <option value="execute">예정대로 집행</option><option value="hold">보류</option>
           <option value="move">날짜 변경</option><option value="split">분할 지급</option>
         </select>
@@ -381,7 +432,7 @@ function CashFields({ data, draft, update }) {
       {draft.capex_mode === 'move' && <Input label="변경 지급일" type="date" value={draft.capex_date} onChange={capex_date => update({ capex_date })} />}
       {draft.capex_mode === 'split' && <Parts parts={draft.capex_parts} onChange={capex_parts => update({ capex_parts })} amountKey="amount" />}
     </>}
-    <details><summary>수금 및 지급 일정 변경</summary>
+    <details open={draft.collection_id || draft.payment_id ? true : undefined}><summary>수금 및 지급 일정 변경</summary>
       {[['collection', 'receivable', '매출채권'], ['payment', 'payable', '매입채무·예정 지급']].map(([key, option, title]) =>
         <div key={key}>
           <Pick items={choices[option]} value={draft[key + '_id']} onChange={id => update({
@@ -396,7 +447,7 @@ function CashFields({ data, draft, update }) {
 }
 
 function InventoryFields({ data, draft, update, onMaterial, onScope }) {
-  const displayedReceipt = data.options.receipts.find(item => item.id === draft.receipt_id) || data.options.receipts[0]
+  const displayedReceipt = data.options.receipts.find(item => item.id === draft.receipt_id)
   return <>
     <label className="risk-sim__field">원자재
       <select value={data.options.material_id} onChange={e => onMaterial(e.target.value)}>
@@ -409,7 +460,7 @@ function InventoryFields({ data, draft, update, onMaterial, onScope }) {
       </select>
     </label>
     <h3>기존 발주분</h3>
-    {displayedReceipt && <p className="risk-sim__muted">입고 예정 {fmtNum(displayedReceipt.quantity)} {data.unit} · {displayedReceipt.date}</p>}
+    {displayedReceipt && <p className="risk-sim__source">기존 입고 예정 {fmtNum(displayedReceipt.quantity)} {data.unit} · {displayedReceipt.date}</p>}
     <Pick items={data.options.receipts} value={draft.receipt_id} onChange={receipt_id => {
       const receipt = data.options.receipts.find(item => item.id === receipt_id)
       update({ receipt_id, receipt_parts: [{ date: receipt?.date, quantity: receipt?.quantity }] })
@@ -438,7 +489,8 @@ function ExternalFields({ data, draft, update, presets }) {
       <Input label="적용 기간 (개월)" type="number" min="1" max="12" value={draft.months} onChange={months => update({ months })} />
       {bases.map(([key, label]) => <Amount key={key} label={label + ' (원)'} value={draft[key]}
         onChange={value => update({ [key]: value })} placeholder={data.options.defaults[key] ?? '가정값 입력'}
-        hint={draft[key] ? '사용자 가정' : data.base_sources[key] + (data.options.defaults[key] != null ? ' · ' + fmtWon(data.options.defaults[key]) : '')} />)}
+        hint={draft[key] != null && draft[key] !== '' ? '변경 가정' : data.base_sources[key] + (data.options.defaults[key] != null
+          ? ' · ' + displayMoney(data.options.defaults[key]) : ' · 기준 자료 미확보. 해당 변동을 계산하려면 가정값이 필요합니다.')} />)}
     </details>
   </>
 }
@@ -451,18 +503,43 @@ function formatMetric(value, key, unit, threshold) {
   }
   if (typeof value === 'boolean') return value ? '미달' : '충족'
   if (typeof value === 'string') return value
-  return unit === 'KRW' ? fmtWon(value) : fmtNum(value) + ' ' + unit
+  return unit === 'KRW' ? displayMoney(value) : fmtNum(value, 2) + ' ' + unit
+}
+
+function metricDelta(data, key, format) {
+  const before = data.baseline[key], after = data.changed[key]
+  if (key === 'first_shortage' || key === 'first_below_threshold') {
+    if (before && !after) return '기간 내 해소'
+    if (!before && after) return '새로 발생'
+    if (before && after) {
+      const days = Math.round((Date.parse(after) - Date.parse(before)) / 86400000)
+      return days ? Math.abs(days) + (days > 0 ? '일 늦어짐' : '일 앞당겨짐') : ''
+    }
+  }
+  if (key === 'below_safety' && before !== after) return after ? '미달 발생' : '미달 해소'
+  const delta = data.deltas[key]
+  if (delta == null || delta === 0) return ''
+  const improve = ['required_liquidity', 'maximum_shortage'].includes(key) ? delta < 0 : delta > 0
+  return (improve ? '개선 ' : '악화 ') + format(Math.abs(delta))
 }
 
 function Results({ data, compared }) {
   if (data.status === 'unavailable') return <Card className="risk-sim__panel">
     <h2>기준 전망을 표시할 수 없습니다</h2><p className="risk-sim__muted">{data.reason}</p>
   </Card>
+  if (data.status === 'selection_required') return <Card className="risk-sim__panel">
+    <h2>원자재 선택 필요</h2><p>저장된 전략 근거에서 자재를 하나로 확인할 수 없습니다. 검토할 원자재를 선택하세요.</p>
+  </Card>
   const metrics = metricGroups[data.kind]
   const money = data.unit === 'KRW'
   const format = (value, key) => formatMetric(value, key, data.unit, data.threshold)
   const chart = data.series?.map(row => ({ ...row, time: Date.parse(row.date) }))
-  const amountLabel = value => money ? fmtWon(value) : fmtNum(value) + ' ' + data.unit
+  const amountLabel = value => money ? displayMoney(value) : fmtNum(value, 2) + ' ' + data.unit
+  const noShocks = data.kind === 'external' && shocks.every(([key]) => Number(data.inputs[key] || 0) === 0)
+  const risk = data.kind === 'inventory' && data.changed.below_safety ? '변경 전망에서 안전재고 미달이 남아 있습니다.'
+    : data.kind === 'cash' && data.changed.first_shortage ? '현금 부족 전망 · 최초 ' + data.changed.first_shortage
+      : data.kind === 'cash' && data.changed.first_below_threshold ? '최소 운영자금 미달 전망 · 최초 ' + data.changed.first_below_threshold
+        : data.kind === 'external' && data.changed.net < 0 ? '변경 가정에서 순손실 영향이 예상됩니다.' : null
   const lineColor = '#6366B8'
   return <>
     <Card className="risk-sim__panel">
@@ -471,16 +548,18 @@ function Results({ data, compared }) {
           <p className="risk-sim__muted">{data.kind === 'external' ? '변동률 0%가 비교 기준입니다.' : '기준일 원천 자료로 계산한 13주 전망입니다.'}</p></div>
         {data.severity && <Badge tone={['위험', '심각'].includes(data.severity) ? 'red' : 'amber'}>내부 기준 · {data.severity}</Badge>}
       </div>
+      {risk && <p className="risk-sim__notice">{risk}</p>}
       <div className="risk-sim__kpis">
         {metrics.slice(0, 4).map(([key, label]) => <div key={key} data-risk={(key === 'minimum' && data.changed[key] < 0) || key === 'required_liquidity' && data.changed[key] > 0}>
           <span>{label}</span><strong>{format(data.changed[key], key)}</strong>
-          {compared && <small>기준 {format(data.baseline[key], key)}</small>}
+          {compared && <small>기준 {format(data.baseline[key], key)}
+            {metricDelta(data, key, amountLabel) && ' · ' + metricDelta(data, key, amountLabel)}</small>}
         </div>)}
       </div>
     </Card>
     <Card className="risk-sim__panel">
       <h2>{data.kind === 'cash' ? '일별 현금흐름 전망' : data.kind === 'inventory' ? '재고 수량 전망' : '요인별 손익 변화'}</h2>
-      <div className="risk-sim__chart">
+      {noShocks ? <p className="risk-sim__muted">적용된 외부환경 변동률이 없습니다.</p> : <div className="risk-sim__chart">
         <ResponsiveContainer width="100%" height="100%">
           {chart ? <LineChart data={chart} margin={{ left: 8, right: 15, top: 12, bottom: 10 }}>
             <CartesianGrid stroke="#e8edf5" vertical={false} />
@@ -488,9 +567,9 @@ function Results({ data, compared }) {
             <YAxis tickFormatter={amountLabel} width={80} />
             <Tooltip labelFormatter={n => new Date(n).toISOString().slice(0, 10)} formatter={amountLabel} />
             <Legend />
-            <ReferenceLine y={0} stroke="#9aa5b6" ifOverflow="extendDomain" label={{ value: money ? '현금 0원' : '재고 0', position: 'insideTopRight', fontSize: 10 }} />
-            {data.threshold != null && <ReferenceLine y={data.threshold} stroke="#b78131" strokeDasharray="5 4" ifOverflow="extendDomain"
-              label={{ value: money ? '최소 운영자금' : '안전재고', position: 'insideTopRight', fill: '#805913', fontSize: 10 }} />}
+            <ReferenceLine y={0} stroke="#9f5148" strokeWidth={1.5} ifOverflow="extendDomain" label={{ value: money ? '현금 0원' : '재고 0', position: 'insideBottomRight', fontSize: 11, fill: '#9f5148' }} />
+            {data.threshold != null && data.threshold !== 0 && <ReferenceLine y={data.threshold} stroke="#95671f" strokeWidth={1.5} strokeDasharray="5 4" ifOverflow="extendDomain"
+              label={{ value: (money ? '최소 운영자금 ' : '안전재고 ') + amountLabel(data.threshold), position: 'insideTopRight', fill: '#805913', fontSize: 11 }} />}
             <Line type="stepAfter" dataKey="baseline" name="기준 전망" dot={false} stroke="#8a98ad" strokeWidth={2} isAnimationActive={false} />
             {compared && <Line type="stepAfter" dataKey="changed" name="변경 전망" dot={false} stroke={lineColor} strokeWidth={2} isAnimationActive={false} />}
           </LineChart> : <BarChart data={metrics.slice(1).map(([key, label]) => ({ name: label, impact: data.changed[key] }))}>
@@ -499,7 +578,7 @@ function Results({ data, compared }) {
             <ReferenceLine y={0} stroke="#9aa5b6" /><Bar dataKey="impact" name="손익 영향" fill={lineColor} />
           </BarChart>}
         </ResponsiveContainer>
-      </div>
+      </div>}
     </Card>
     <Card className="risk-sim__panel risk-sim__detail">
       <details><summary>주요 지표 비교</summary>

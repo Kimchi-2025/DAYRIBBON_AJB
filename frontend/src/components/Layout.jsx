@@ -33,8 +33,8 @@ export default function Layout() {
 
   useEffect(() => {
     let alive = true
-    const load = () => api('/api/notifications')
-      .then(d => alive && setUnread(d.unread))
+    const load = () => api('/api/alerts')
+      .then(d => alive && setUnread(d.summary?.unread ?? 0))
       .catch(() => {})
     load()
     const t = setInterval(load, 30000)

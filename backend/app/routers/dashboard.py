@@ -76,9 +76,11 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     # 미처리 후속조치
     from ..models import FollowUp, Decision
     open_fu = db.query(FollowUp).filter(
-        FollowUp.company_id == cid, FollowUp.status != "완료").count()
+        FollowUp.company_id == cid, FollowUp.status != "완료",
+        ~FollowUp.decision.has(Decision.deleted_at.is_not(None))).count()
     pending_dec = db.query(Decision).filter(
-        Decision.company_id == cid, Decision.status.in_(["검토 대기", "검토 중"])).count()
+        Decision.company_id == cid, Decision.deleted_at.is_(None),
+        Decision.status.in_(["검토 대기", "검토 중"])).count()
 
     # 뉴스/분석/보고서 최근
     news = (

@@ -81,7 +81,9 @@ def test_report_context_schema_and_dedicated_model_request(monkeypatch, tmp_path
     assert not {"temperature", "top_p", "logprobs", "top_logprobs"} & request.keys()
     assert request["response_format"]["type"] == "json_schema"
     assert request["response_format"]["json_schema"]["strict"] is True
-    assert request["response_format"]["json_schema"]["schema"] == executive_analysis.ExecutiveAnalysis.model_json_schema()
+    assert request["response_format"]["json_schema"]["schema"] == (
+        executive_analysis.ExecutiveAnalysisWithSimulations.model_json_schema()
+    )
     questions = [{"question_id": f"q{i}", "title": f"주제 {i}", "question": f"안건 {i}의 대안을 비교할까요?",
                   "strategy_id": None if i == 0 else "s1", "issue_ids": ["i1"],
                   "evidence_ids": [cash["id"]]} for i in range(5)]
@@ -103,10 +105,19 @@ def test_report_context_schema_and_dedicated_model_request(monkeypatch, tmp_path
             validate_analysis({**response, "consultation_questions": invalid}, context, require_questions=True)
     monkeypatch.setattr(executive_analysis, "__file__", str(tmp_path / "app/services/executive_analysis.py"))
     (tmp_path / "app/services").mkdir(parents=True)
+    root = tmp_path / "data" / "executive_analysis_contexts"
+    monkeypatch.setattr(executive_analysis, "CONTEXT_ARCHIVE_DIR", root)
     input_json = json.dumps(optimize_context(context), ensure_ascii=False, sort_keys=True,
                             separators=(",", ":"), default=executive_analysis._context_json_default)
-    digest = executive_analysis._context_hash(context, input_json)
-    archived_path = executive_analysis._archive_response(7, digest, {"usage":{"prompt_tokens":11},"choices":[{"finish_reason":"stop"}]}, json.dumps(updated), 123)
+    current_input_json = json.dumps({**optimize_context(context), "simulation_targets": []},
+                                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                                    default=executive_analysis._context_json_default)
+    digest = executive_analysis._context_hash(context, current_input_json)
+    executive_analysis._archive_context_snapshot(7, digest, current_input_json)
+    archived_path = executive_analysis._archive_response(
+        7, digest, {"usage": {"prompt_tokens": 11}, "choices": [{"finish_reason": "stop"}]},
+        json.dumps({**updated, "simulation_recommendations": []}), 123,
+    )
     revalidated = executive_analysis.revalidate_archived_response(7, digest, context)
     assert revalidated == {**result, "consultation_questions": questions}
     archived = json.loads(archived_path.read_text(encoding="utf-8"))
@@ -114,7 +125,6 @@ def test_report_context_schema_and_dedicated_model_request(monkeypatch, tmp_path
     assert archived["finish_reason"] == "stop"
     assert executive_analysis.REPORT_TIMEOUT_SEC == 300
 
-    root = tmp_path / "data" / "executive_analysis_contexts"
     monkeypatch.setattr(strategy_meeting, "SNAPSHOT_ROOT", root)
     legacy = {"context_id": "ctx", "report_standard_version": executive_analysis.REPORT_STANDARD_VERSION,
               "report_schema_version": "1.2", "prompt_version": "7-5-A.2",

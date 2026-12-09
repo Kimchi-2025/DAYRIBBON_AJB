@@ -1,215 +1,402 @@
-import React, { useEffect, useState } from 'react'
-import { api, fmtDate } from '../api'
+﻿import React, { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, fmtDate, fmtNum } from '../api'
 import { useAuth } from '../auth'
-import { Badge, Card, EmptyState, ErrorBox, Loading, SectionTitle } from '../components/ui'
+import { Badge, Card, EmptyState, ErrorBox, Loading } from '../components/ui'
 
-const STATUS_TONE = { '검토 대기': 'slate', '검토 중': 'blue', '수용': 'green', '보류': 'amber', '미수용': 'red', '처리 완료': 'green' }
-const FU_TONE = { '등록': 'slate', '진행 중': 'blue', '완료': 'green' }
+const options = { 수용: '채택', 보류: '보류', 미수용: '기각' }
+const statuses = { 등록: '예정', '진행 중': '진행 중', 완료: '완료' }
+const complete = '처리 완료'
+const processingStates = ['검토 대기', '검토 중', '진행 중', complete]
+const decisionTabs = { all: '전체', active: '진행 중', completed: complete }
+const processingState = status => processingStates.includes(status) ? status : '진행 중'
+const field = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
+const primary = 'rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50'
+const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50'
+const linkStyle = 'text-sm font-medium text-brand-700 hover:underline'
+const linkFields = ['analysis_result_id', 'strategy_id', 'meeting_id', 'simulation_id']
+const titleOf = d => d.title || d.strategy_name || d.analysis_title
+const savedInputs = d => Object.fromEntries(linkFields.filter(k => d[k]).map(k => [k, d[k]]))
+const koreaToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
+const dayOffset = (date, today) => {
+  if (!date) return null
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number)
+  const [todayYear, todayMonth, todayDay] = today.split('-').map(Number)
+  if (![year, month, day, todayYear, todayMonth, todayDay].every(Number.isFinite)) return null
+  return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(todayYear, todayMonth - 1, todayDay)) / 86400000)
+}
+const dueLabel = (date, today, isComplete) => {
+  if (!date) return '기한 미지정'
+  const offset = dayOffset(date, today)
+  if (offset == null) return date
+  if (isComplete) return date
+  if (offset < 0) return `${date} · ${Math.abs(offset)}일 초과`
+  return `${date} · ${offset === 0 ? 'D-Day' : `D-${offset}`}`
+}
+const decisionTone = { 수용: 'green', 보류: 'amber', 미수용: 'slate' }
+
+function FollowUpProgress({ tasks }) {
+  if (!tasks.length) return <span className="text-xs text-slate-500">후속 조치 없음</span>
+  const done = tasks.filter(task => task.status === '완료').length
+  const percent = Math.round(done / tasks.length * 100)
+  return <span className="flex min-w-40 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+    <span>후속 조치 {done}/{tasks.length} 완료 · {percent}%</span>
+    <span className="h-1.5 min-w-20 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar"
+      aria-label="후속 조치 진행률" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+      <span className={`block h-full rounded-full ${percent === 100 ? 'bg-emerald-500' : 'bg-brand-600'}`}
+        style={{ width: `${percent}%` }}/>
+    </span>
+  </span>
+}
+
+function Input({ label, name, value, change, multiline, ...props }) {
+  const Control = multiline ? 'textarea' : 'input'
+  return <label className={multiline ? 'text-sm md:col-span-2' : 'text-sm'}>{label}
+    <Control className={field} name={name} value={value ?? ''} onChange={e => change(name, e.target.value)} {...props}/>
+  </label>
+}
+
+function References({ context }) {
+  if (!context || !context.links.analysis_result_id && !context.links.simulation_id) return null
+  const { links, strategy, simulation: s } = context
+  const metrics = {
+    cash: [['minimum', '예상 최저 현금'], ['required_liquidity', '추가 필요 유동성']],
+    inventory: [['maximum_shortage', '최대 부족량'], ['first_shortage', '최초 부족일'], ['below_safety', '안전재고 미달']],
+    external: [['net', '순 손익 영향']],
+  }
+  const format = value => value == null ? '—' : typeof value === 'boolean' ? (value ? '예' : '아니요')
+    : typeof value === 'number' ? fmtNum(value, 2) + (s.unit === 'KRW' ? '원' : ' ' + (s.unit || '')) : value
+  return <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {links.analysis_result_id && (context.executive_analysis
+        ? <Link className={linkStyle} to={'/app/analysis?' + new URLSearchParams(savedInputs({
+          analysis_result_id: links.analysis_result_id, strategy_id: links.strategy_id,
+        }))}>{context.analysis_title || '관련 분석'} ↗</Link>
+        : <span className="text-sm">{context.analysis_title}</span>)}
+      {links.meeting_id && <Link className={linkStyle} to={'/app/analysis?tab=room&meeting_id=' + links.meeting_id}>전략 회의 ↗</Link>}
+      {links.simulation_id && <Link className={linkStyle} to={'/app/simulation?simulation_id=' + links.simulation_id}>저장 시뮬레이션 ↗</Link>}
+    </div>
+    {strategy && <p className="text-sm"><strong>{strategy.name}</strong>{strategy.problem && ' · ' + strategy.problem}</p>}
+    {!!context.issues.length && <p className="text-sm text-slate-600">{context.issues.join(' · ')}</p>}
+    {!!context.evidence?.length && <details className="text-sm text-slate-600"><summary className="cursor-pointer">저장된 근거 참조</summary>
+      <ul className="mt-1 space-y-1 break-all">{context.evidence.map(item => <li key={item.id}>{item.id}
+        {typeof item.source === 'string' && ' · ' + item.source}
+        {item.value != null && ' · ' + fmtNum(item.value, 2) + ' ' + (item.unit || '')}</li>)}</ul></details>}
+    {s && <div className="space-y-1 text-sm"><p className="font-medium">{s.target || { cash: '자금 및 투자', inventory: '재고 및 공급망', external: '외부환경' }[s.kind]}
+      {s.as_of && ' · 기준일 ' + s.as_of} · {s.generated_data ? '시연 데이터 포함 전망' : '시뮬레이션 전망'}</p>
+      {(metrics[s.kind] || []).filter(([k]) => s.baseline?.[k] != null || s.changed?.[k] != null)
+        .map(([key, label]) => <p key={key}>{label} {format(s.baseline?.[key])} → {format(s.changed?.[key])}</p>)}</div>}
+  </div>
+}
+
+function DecisionForm({ requested, manual, onCancel, onSave }) {
+  const [query, setQuery] = useState(requested)
+  const [analyses, setAnalyses] = useState([])
+  const [context, setContext] = useState(null)
+  const [checking, setChecking] = useState(Boolean(requested))
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({ title: '', decision: '', reason: '', assignee: '', due_date: '', execution_plan: '' })
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (manual) api('/api/analysis').then(data => setAnalyses(data.items || [])).catch(e => setError(e.message))
+  }, [manual])
+  useEffect(() => {
+    setContext(null)
+    setError('')
+    if (!query) { setChecking(false); return }
+    const controller = new AbortController()
+    setChecking(true)
+    api('/api/decisions/context?' + query, { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted) return
+      setContext(data)
+      if (data.strategy) {
+        const { name, department, actions, timing } = data.strategy
+        setForm(previous => ({ ...previous, title: (name || '').slice(0, 300),
+          assignee: (department || '').slice(0, 100), execution_plan: [...(actions || []), timing].filter(Boolean).join('\n') }))
+      }
+    }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false) })
+    return () => controller.abort()
+  }, [query])
+  const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }))
+  async function submit(e) {
+    e.preventDefault()
+    if (saving || checking || (query && !context)) return
+    setSaving(true); setError('')
+    try {
+      const saved = await api('/api/decisions', { method: 'POST',
+        body: { ...form, title: form.title.trim(), status: '진행 중', ...context?.links } })
+      onSave(saved)
+    } catch (e) { setError(e.message) } finally { setSaving(false) }
+  }
+  return <Card className="space-y-4 p-5">
+    <div className="flex items-center justify-between"><h2 className="font-semibold">새 의사결정</h2>
+      <button className={secondary} onClick={onCancel}>닫기</button></div>
+    {manual && <label className="block text-sm">연결 분석
+      <select className={field} value={new URLSearchParams(query).get('analysis_result_id') || ''}
+        onChange={e => { setContext(null); setChecking(Boolean(e.target.value)); setQuery(e.target.value ? 'analysis_result_id=' + e.target.value : '') }}>
+        <option value="">분석 선택 안 함</option>
+        {analyses.map(a => <option key={a.id} value={a.id}>{a.title} · {a.basis_date}</option>)}
+      </select></label>}
+    {checking ? <Loading/> : <References context={context}/>}
+    <ErrorBox error={error}/>
+    <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
+      <Input label="결정 제목" name="title" value={form.title} change={change} required maxLength={300}/>
+      <label className="text-sm">최종 결정<select required className={field} value={form.decision} onChange={e => change('decision', e.target.value)}>
+        <option value="">결정을 선택하세요</option>{Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <Input label="결정 사유" name="reason" value={form.reason} change={change} multiline rows={2} required/>
+      <Input label="실행 방안 및 조건" name="execution_plan" value={form.execution_plan} change={change} multiline rows={3}/>
+      <Input label="담당 부서 또는 담당자" name="assignee" value={form.assignee} change={change} maxLength={100}/>
+      <Input label="실행 기한" name="due_date" value={form.due_date} change={change} type="date"/>
+      <div><button className={primary} disabled={checking || saving || Boolean(query && !context) || !form.title.trim() || !form.reason.trim()}>결정 저장</button></div>
+    </form>
+  </Card>
+}
+
+function FollowUpForm({ decisionId, task, metrics, onCancel, onSave }) {
+  const [form, setForm] = useState(() => task ? { ...task } : { status: '등록' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }))
+  async function submit(e) {
+    e.preventDefault()
+    if (saving) return
+    setSaving(true); setError('')
+    try {
+      const body = Object.fromEntries(['title', 'description', 'assignee', 'due_date', 'status', 'result', 'kpi', 'target']
+        .map(key => [key, form[key] || '']))
+      const saved = await api(task ? '/api/follow-ups/' + task.id : '/api/follow-ups',
+        { method: task ? 'PATCH' : 'POST', body: task ? body : { ...body, decision_id: decisionId } })
+      onSave(saved)
+    } catch (e) { setError(e.message) } finally { setSaving(false) }
+  }
+  const inputs = [
+    ['title', '실행 과제명', { required: true, maxLength: 300 }],
+    ['assignee', '담당자', { required: true, maxLength: 100 }],
+    ['description', '실행 내용', { multiline: true, rows: 2, required: true }],
+    ['due_date', '완료 예정일', { type: 'date', required: true }],
+    ['kpi', '관련 KPI', { list: 'decision-kpis', maxLength: 300 }],
+    ['target', '목표값', { maxLength: 300 }],
+    ['result', '실행 결과 및 비고', { multiline: true, rows: 2 }],
+  ]
+  return <form onSubmit={submit} className="grid gap-3 rounded-lg border border-slate-200 p-4 md:grid-cols-2">
+    <div className="md:col-span-2"><ErrorBox error={error}/></div>
+    {inputs.map(([name,label,props]) => <Input key={name} label={label} name={name} value={form[name]} change={change} {...props}/>)}
+    <datalist id="decision-kpis">{(metrics || []).map((name, i) => <option key={i} value={name}/>)}</datalist>
+    <label className="text-sm">진행 상태<select className={field} value={form.status} onChange={e => change('status', e.target.value)}>
+      {Object.entries(statuses).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    <div className="flex items-end gap-2"><button disabled={saving} className={primary}>저장</button>
+      <button type="button" className={secondary} onClick={onCancel}>취소</button></div>
+  </form>
+}
+
+function TaskCard({ task, overdue, edit }) {
+  return <article className="space-y-1 border-b border-slate-100 py-3 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-2"><strong className="text-sm">{task.title}</strong>
+      <Badge tone={task.status === '완료' ? 'green' : task.status === '진행 중' ? 'blue' : 'slate'}>{statuses[task.status]}</Badge>
+      {overdue(task) && <Badge tone="red">기한 초과</Badge>}
+      {edit && <button className={'ml-auto ' + linkStyle} onClick={edit}>수정</button>}</div>
+    <p className="text-xs text-slate-500">{task.assignee || '담당 미지정'} · {task.due_date || '기한 미지정'}</p>
+    {task.description && <p className="whitespace-pre-line text-sm">{task.description}</p>}
+    {(task.kpi || task.target) && <p className="text-sm text-slate-600">{[task.kpi, task.target && '목표 ' + task.target].filter(Boolean).join(' · ')}</p>}
+    {task.result && <p className="whitespace-pre-line text-sm text-slate-600">결과 및 비고 · {task.result}</p>}
+  </article>
+}
+
+function DecisionDetail({ decision, tasks, admin, canWrite, overdue, saveTask, saveDecision, removeDecision }) {
+  const [context, setContext] = useState(null)
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const query = new URLSearchParams(savedInputs(decision)).toString()
+    if (!query) return
+    const controller = new AbortController()
+    api('/api/decisions/context?' + query, { signal: controller.signal }).then(setContext)
+      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    return () => controller.abort()
+  }, [decision.id])
+  async function updateStatus(status) {
+    if (saving) return
+    const remaining = decision.follow_ups.filter(task => task.status !== '완료').length
+    const confirmIncomplete = status === complete && remaining > 0
+    if (confirmIncomplete && !window.confirm(`미완료 후속 조치가 ${remaining}건 남아 있습니다. 의사결정을 처리 완료할까요?`)) return
+    setSaving(true)
+    setError('')
+    try {
+      const body = { status, confirm_incomplete: confirmIncomplete }
+      const path = '/api/decisions/' + decision.id
+      const saved = await api(path, { method: 'PATCH', body }).catch(e => {
+        if (e.detail?.code !== 'incomplete_follow_ups' || confirmIncomplete) throw e
+        return window.confirm(e.message + ' 의사결정을 처리 완료할까요?')
+          ? api(path, { method: 'PATCH', body: { ...body, confirm_incomplete: true } }) : null
+      })
+      if (saved) saveDecision(saved)
+    } catch (e) { setError(e.message) } finally { setSaving(false) }
+  }
+  async function remove() {
+    if (saving || !window.confirm(`‘${titleOf(decision)}’ 결정을 목록에서 삭제할까요?`)) return
+    setSaving(true)
+    setError('')
+    try {
+      await api('/api/decisions/' + decision.id, { method: 'DELETE' })
+      removeDecision(decision.id)
+    } catch (e) { setError(e.message) } finally { setSaving(false) }
+  }
+  return <div className="space-y-4 border-t border-slate-100 px-4 pb-4 pt-3">
+    {admin && <div className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2 text-sm">처리 상태
+        <select className="rounded-lg border border-slate-300 p-1.5" disabled={saving} value={processingState(decision.status)}
+          onChange={e => updateStatus(e.target.value)}>
+          {processingStates.map(value => <option key={value} disabled={value === complete}>{value}</option>)}
+        </select>
+      </label>
+      {decision.status !== complete && <button className={primary} disabled={saving}
+        onClick={() => updateStatus(complete)}>처리 완료</button>}
+      <button className={secondary + ' text-rose-700'} disabled={saving} onClick={remove}>삭제</button>
+    </div>}
+    {decision.reason && <p className="whitespace-pre-line text-sm"><strong>결정 사유</strong><br/>{decision.reason}</p>}
+    {decision.execution_plan && <p className="whitespace-pre-line text-sm"><strong>실행 방안 및 조건</strong><br/>{decision.execution_plan}</p>}
+    <ErrorBox error={error}/><References context={context}/>
+    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">후속 조치</h3>
+      {canWrite && <button className={secondary} onClick={() => setEditing(0)}>+ 후속 조치</button>}</div>
+    {tasks.length ? tasks.map(task => <TaskCard key={task.id} task={task} overdue={overdue}
+      edit={canWrite ? () => setEditing(task.id) : null}/>) : <p className="text-sm text-slate-500">표시할 후속 조치가 없습니다.</p>}
+    {editing !== null && <FollowUpForm key={editing} decisionId={decision.id}
+      task={decision.follow_ups.find(t => t.id === editing)} metrics={context?.strategy?.metrics}
+      onCancel={() => setEditing(null)} onSave={task => { saveTask(task); setEditing(null) }}/>}
+  </div>
+}
+
+function replaceOrAdd(items, item) {
+  return items.some(row => row.id === item.id) ? items.map(row => row.id === item.id ? item : row) : [item, ...items]
+}
 
 export default function Decisions() {
   const { user } = useAuth()
-  const isAdmin = ['OWNER', 'ADMIN'].includes(user?.role)
-  const canWrite = ['OWNER', 'ADMIN', 'MEMBER'].includes(user?.role)
+  const admin = ['OWNER', 'ADMIN'].includes(user?.role)
+  const canWrite = admin || user?.role === 'MEMBER'
+  const [search, setSearch] = useSearchParams()
   const [data, setData] = useState(null)
-  const [analyses, setAnalyses] = useState([])
-  const [form, setForm] = useState({ analysis_result_id: '', status: '검토 중', decision: '', reason: '', assignee: '', due_date: '' })
-  const [fuForm, setFuForm] = useState({ decision_id: '', title: '', assignee: '', due_date: '' })
-  const [showForm, setShowForm] = useState(false)
-  const [showFu, setShowFu] = useState(false)
   const [error, setError] = useState('')
-  const [msg, setMsg] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState('')
+  const [standaloneEdit, setStandaloneEdit] = useState(null)
+  const [decisionFilter, setDecisionFilter] = useState('')
+  const [taskFilter, setTaskFilter] = useState('')
+  const [sort, setSort] = useState('latest')
+  const requested = new URLSearchParams(linkFields.filter(key => search.has(key)).map(key => [key, search.get(key)])).toString()
+  useEffect(() => {
+    const controller = new AbortController()
+    api('/api/decisions', { signal: controller.signal }).then(setData)
+      .catch(e => { if (!controller.signal.aborted) setError('의사결정 조회 실패 · ' + e.message) })
+    return () => controller.abort()
+  }, [])
 
-  const load = () => {
-    setLoading(true)
-    Promise.all([
-      api('/api/decisions'),
-      api('/api/analysis'),
-    ]).then(([d, a]) => { setData(d); setAnalyses(a.items) })
-      .catch(e => setError(e.message)).finally(() => setLoading(false))
+  const today = koreaToday()
+  const overdue = task => task.status !== '완료' && Boolean(task.due_date && task.due_date < today)
+  const items = data?.items || []
+  const selection = Number(search.get('decision_id')) || null
+  const selected = items.find(d => d.id === selection)
+  const requestedTab = search.get('tab')
+  const tab = Object.hasOwn(decisionTabs, requestedTab) ? requestedTab : selected?.status === complete ? 'completed' : 'all'
+  const completedCount = items.filter(d => d.status === complete).length
+  const counts = { active: items.length - completedCount, completed: completedCount, all: items.length }
+  const standalone = data?.standalone_follow_ups || []
+  const tasks = [...items.flatMap(d => d.follow_ups), ...standalone]
+  const dueSort = (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999')
+  const latestSort = (a, b) => (b.created_at || '').localeCompare(a.created_at || '') || b.id - a.id
+  const matchTask = task => !taskFilter || (taskFilter === 'overdue' ? overdue(task) : task.status === taskFilter)
+  const filtered = items.filter(d => tab === 'all' || (d.status === complete) === (tab === 'completed'))
+    .filter(d => d.id === selection || ((!decisionFilter || d.decision === decisionFilter) &&
+      (!taskFilter || d.follow_ups.some(matchTask)))).sort(sort === 'due' ? dueSort : latestSort)
+
+  const saveDecision = d => setData(previous => ({ ...previous, items: replaceOrAdd(previous?.items || [], d) }))
+  function updateDecision(d) {
+    saveDecision(d)
+    const nextTab = d.status === complete ? 'completed' : tab === 'completed' ? 'active' : tab
+    setSearch({ tab: nextTab, decision_id: String(d.id) }, { replace: true })
+    setMessage(d.status === complete ? '의사결정을 처리 완료했습니다.' : '처리 상태를 저장했습니다.')
   }
-  useEffect(load, [])
-
-  const createDecision = async (e) => {
-    e.preventDefault(); setError(''); setMsg('')
-    try {
-      await api('/api/decisions', { method: 'POST', body: {
-        analysis_result_id: form.analysis_result_id ? Number(form.analysis_result_id) : null,
-        status: form.status, decision: form.decision, reason: form.reason,
-        assignee: form.assignee, due_date: form.due_date,
-      }})
-      setMsg('의사결정이 등록되었습니다.'); setShowForm(false)
-      setForm({ analysis_result_id: '', status: '검토 중', decision: '', reason: '', assignee: '', due_date: '' })
-      load()
-    } catch (err) { setError(err.message) }
+  function removeDecision(id) {
+    setData(previous => ({ ...previous, items: previous.items.filter(d => d.id !== id) }))
+    setSearch({ tab }, { replace: true })
+    setMessage('의사결정을 목록에서 삭제했습니다.')
   }
-
-  const updateDecision = async (id, patch) => {
-    try { await api(`/api/decisions/${id}`, { method: 'PATCH', body: patch }); load() }
-    catch (e) { setError(e.message) }
+  const saveTask = task => {
+    setData(previous => task.decision_id == null
+      ? { ...previous, standalone_follow_ups: replaceOrAdd(previous.standalone_follow_ups || [], task) }
+      : { ...previous, items: previous.items.map(d => d.id === task.decision_id
+        ? { ...d, follow_ups: replaceOrAdd(d.follow_ups, task) } : d) })
+    setMessage('후속 조치를 저장했습니다.')
   }
-
-  const createFu = async (e) => {
-    e.preventDefault(); setError('')
-    try {
-      await api('/api/follow-ups', { method: 'POST', body: {
-        decision_id: fuForm.decision_id ? Number(fuForm.decision_id) : null,
-        title: fuForm.title, assignee: fuForm.assignee, due_date: fuForm.due_date,
-      }})
-      setMsg('후속 조치가 등록되었습니다.'); setShowFu(false)
-      setFuForm({ decision_id: '', title: '', assignee: '', due_date: '' })
-      load()
-    } catch (err) { setError(err.message) }
-  }
-
-  const updateFu = async (id, status) => {
-    try { await api(`/api/follow-ups/${id}`, { method: 'PATCH', body: { status } }); load() }
-    catch (e) { setError(e.message) }
-  }
-
-  const allFollowUps = (data?.items || []).flatMap(d =>
-    d.follow_ups.map(f => ({ ...f, decisionTitle: d.analysis_title })))
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">의사결정 · 후속 조치 관리</h1>
-          <p className="text-xs text-slate-500">AI 분석 결과에 대한 최종 결정은 항상 사람이 수행합니다 · 결정 이력이 감사 로그에 기록됩니다</p>
-        </div>
-        {isAdmin && (
-          <div className="flex gap-2">
-            <button onClick={() => setShowFu(!showFu)} className="border border-slate-300 text-sm rounded-lg px-3 py-2 hover:bg-slate-50">+ 후속 조치</button>
-            <button onClick={() => setShowForm(!showForm)} className="bg-brand-600 text-white text-sm rounded-lg px-3 py-2 hover:bg-brand-700">+ 의사결정 등록</button>
-          </div>
-        )}
+  return <main className="space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-xl font-bold text-slate-900">의사결정 · 후속 조치</h1><p className="mt-1 text-sm text-slate-500">검토한 근거와 결정 사유를 남기고 실행 과제를 관리하세요.</p></div>
+      <div className="flex flex-wrap gap-2">
+        {canWrite && data && <button className={secondary} onClick={() => setStandaloneEdit(0)}>+ 후속 조치</button>}
+        {admin && data && <button className={primary} onClick={() => setSearch({ create: '1' })}>+ 의사결정 등록</button>}
       </div>
-
-      {msg && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2 text-sm">{msg}</div>}
-      <ErrorBox error={error} />
-
-      {showForm && isAdmin && (
-        <Card className="p-5">
-          <SectionTitle>새 의사결정 등록</SectionTitle>
-          <form onSubmit={createDecision} className="grid md:grid-cols-3 gap-3">
-            <label className="text-xs text-slate-500">연결 분석 결과
-              <select value={form.analysis_result_id} onChange={e => setForm({ ...form, analysis_result_id: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
-                <option value="">(선택) 분석 연결 안 함</option>
-                {analyses.map(a => <option key={a.id} value={a.id}>[{a.analysis_type_label}] {a.title.slice(0, 40)}</option>)}
-              </select></label>
-            <label className="text-xs text-slate-500">상태
-              <select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
-                {['검토 대기', '검토 중', '수용', '보류', '미수용', '처리 완료'].map(s => <option key={s}>{s}</option>)}
-              </select></label>
-            <label className="text-xs text-slate-500">결정
-              <select value={form.decision} onChange={e => setForm({ ...form, decision: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
-                <option value="">(선택)</option><option>수용</option><option>보류</option><option>미수용</option>
-              </select></label>
-            <label className="text-xs text-slate-500 md:col-span-3">결정 사유
-              <textarea value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} rows={2}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" placeholder="판단 근거와 사유를 기록하세요" /></label>
-            <label className="text-xs text-slate-500">담당자
-              <input value={form.assignee} onChange={e => setForm({ ...form, assignee: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" placeholder="예: 박관리" /></label>
-            <label className="text-xs text-slate-500">처리 기한
-              <input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" /></label>
-            <div className="flex items-end"><button className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2">등록</button></div>
-          </form>
-        </Card>
-      )}
-
-      {showFu && canWrite && (
-        <Card className="p-5">
-          <SectionTitle>새 후속 조치 등록</SectionTitle>
-          <form onSubmit={createFu} className="grid md:grid-cols-4 gap-3">
-            <label className="text-xs text-slate-500 md:col-span-2">조치 내용
-              <input required value={fuForm.title} onChange={e => setFuForm({ ...fuForm, title: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" placeholder="예: 환헤지 조건 협의" /></label>
-            <label className="text-xs text-slate-500">연결 의사결정
-              <select value={fuForm.decision_id} onChange={e => setFuForm({ ...fuForm, decision_id: e.target.value })}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
-                <option value="">(선택)</option>
-                {(data?.items || []).map(d => <option key={d.id} value={d.id}>#{d.id} {d.analysis_title.slice(0, 30)}</option>)}
-              </select></label>
-            <label className="text-xs text-slate-500">담당자 / 기한
-              <div className="flex gap-1 mt-1">
-                <input value={fuForm.assignee} onChange={e => setFuForm({ ...fuForm, assignee: e.target.value })}
-                  className="w-1/2 border border-slate-300 rounded-lg px-2 py-2 text-sm" placeholder="담당자" />
-                <input type="date" value={fuForm.due_date} onChange={e => setFuForm({ ...fuForm, due_date: e.target.value })}
-                  className="w-1/2 border border-slate-300 rounded-lg px-2 py-2 text-sm" />
-              </div></label>
-            <div className="md:col-span-4"><button className="bg-brand-600 text-white text-sm rounded-lg px-4 py-2">등록</button></div>
-          </form>
-        </Card>
-      )}
-
-      {loading ? <Loading /> : (
-        <>
-          {/* 의사결정 목록 */}
-          <Card className="overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 text-sm font-semibold text-slate-700">의사결정 목록</div>
-            {(data?.items || []).length === 0 ? <EmptyState title="등록된 의사결정이 없습니다" desc="관리자가 분석 결과에 대해 결정을 등록하세요." /> : (
-              <div className="divide-y divide-slate-100">
-                {data.items.map(d => (
-                  <div key={d.id} className="p-4">
-                    <div className="flex items-start justify-between gap-3 flex-wrap">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Badge tone={STATUS_TONE[d.status] || 'slate'}>{d.status}</Badge>
-                          {d.decision && <Badge tone={d.decision === '수용' ? 'green' : d.decision === '미수용' ? 'red' : 'amber'}>결정: {d.decision}</Badge>}
-                          <span className="text-xs text-slate-400">#{d.id} · {fmtDate(d.created_at)} · 등록 {d.created_by}</span>
-                        </div>
-                        <div className="text-sm font-medium text-slate-800 mt-1">{d.analysis_title}</div>
-                        {d.reason && <div className="text-xs text-slate-500 mt-1">사유: {d.reason}</div>}
-                        <div className="text-[11px] text-slate-400 mt-1">담당 {d.assignee || '-'} · 기한 {d.due_date || '-'}</div>
-                      </div>
-                      {isAdmin && (
-                        <div className="flex gap-1 shrink-0">
-                          {['검토 중', '처리 완료'].map(s => (
-                            <button key={s} onClick={() => updateDecision(d.id, { status: s })}
-                              className="text-[11px] border border-slate-300 rounded px-2 py-1 hover:bg-slate-50">{s}</button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    {d.follow_ups.length > 0 && (
-                      <div className="mt-2 ml-3 space-y-1">
-                        {d.follow_ups.map(f => (
-                          <div key={f.id} className="flex items-center gap-2 text-xs">
-                            <Badge tone={FU_TONE[f.status] || 'slate'}>{f.status}</Badge>
-                            <span className="text-slate-700">{f.title}</span>
-                            <span className="text-slate-400">담당 {f.assignee || '-'} · 기한 {f.due_date || '-'}</span>
-                            {canWrite && f.status !== '완료' && (
-                              <button onClick={() => updateFu(f.id, '완료')} className="text-brand-600 hover:underline">완료 처리</button>
-                            )}
-                            {canWrite && f.status === '등록' && (
-                              <button onClick={() => updateFu(f.id, '진행 중')} className="text-slate-500 hover:underline">진행 중</button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          {/* 독립 후속조치 */}
-          {allFollowUps.filter(f => !data.items.some(d => d.follow_ups.some(x => x.id === f.id))).length > 0 && (
-            <Card className="p-4">
-              <SectionTitle>기타 후속 조치</SectionTitle>
-              {allFollowUps.map(f => (
-                <div key={f.id} className="text-xs text-slate-600 py-1">· [{f.status}] {f.title} — {f.assignee} ({f.due_date})</div>
-              ))}
-            </Card>
-          )}
-        </>
-      )}
-    </div>
-  )
+    </header>
+    {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+    <ErrorBox error={error || (data && selection && !selected ? '의사결정 기록을 찾을 수 없습니다.' : '')}/>
+    {admin && data && (search.get('create') === '1' || requested) && <DecisionForm key={requested} requested={requested} manual={!requested}
+      onCancel={() => setSearch({})} onSave={d => {
+        saveDecision(d); setSearch({ tab: 'active', decision_id: String(d.id) }, { replace: true })
+        setMessage('의사결정을 저장했습니다.')
+      }}/>}
+    {standaloneEdit !== null && <Card className="p-4"><FollowUpForm key={standaloneEdit} decisionId={null}
+      task={standalone.find(task => task.id === standaloneEdit)}
+      onCancel={() => setStandaloneEdit(null)} onSave={task => { saveTask(task); setStandaloneEdit(null) }}/></Card>}
+    {data ? <>
+      <section aria-label="의사결정 요약" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[['전체 의사결정', items.length], ['실행 중인 후속 조치', tasks.filter(t => t.status === '진행 중').length],
+          ['완료된 후속 조치', tasks.filter(t => t.status === '완료').length], ['기한 초과', tasks.filter(overdue).length]]
+          .map(([label, count]) => <Card key={label} className="p-4"><p className="text-sm text-slate-600">{label}</p>
+            <div className={label === '기한 초과' && count ? 'text-2xl font-bold text-rose-700' : 'text-2xl font-bold'}>{count}</div></Card>)}
+      </section>
+      <nav aria-label="의사결정 목록 탭" className="flex flex-wrap gap-2 border-b border-slate-200">
+        {Object.entries(decisionTabs).map(([key, label]) => <button key={key} aria-pressed={tab === key}
+          className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-600'}`}
+          onClick={() => setSearch({ tab: key })}>{label} {counts[key]}</button>)}
+      </nav>
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="결정 내용" className={secondary} value={decisionFilter} onChange={e => setDecisionFilter(e.target.value)}>
+          <option value="">전체 결정</option>{Object.entries(options).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select>
+        <select aria-label="후속 조치 상태" className={secondary} value={taskFilter} onChange={e => setTaskFilter(e.target.value)}>
+          <option value="">전체 진행 상태</option>{Object.entries(statuses).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          <option value="overdue">기한 초과</option></select>
+        <select aria-label="정렬" className={secondary} value={sort} onChange={e => setSort(e.target.value)}><option value="latest">최신순</option><option value="due">기한순</option></select>
+      </div>
+      {filtered.length ? filtered.map(d => {
+        const decision = options[d.decision]
+        const isComplete = d.status === complete
+        const due = dueLabel(d.due_date, today, isComplete)
+        return <Card key={d.id}>
+        <button className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 p-4 text-left" aria-expanded={selection === d.id}
+          onClick={() => setSearch(selection === d.id ? { tab } : { tab, decision_id: String(d.id) })}>
+          <span className="min-w-0 flex-1 basis-3/4">
+            <span className="flex min-w-0 flex-wrap items-center gap-2">
+              {decision && <Badge tone={decisionTone[d.decision]}>{decision}</Badge>}
+              <Badge tone={isComplete ? 'green' : 'blue'}>{processingState(d.status)}</Badge>
+              <strong className="min-w-0 break-words">{titleOf(d)}</strong>
+            </span>
+            {d.strategy_name && d.strategy_name !== titleOf(d) && <span className="mt-1 block break-words text-xs text-slate-500">{d.strategy_name}</span>}
+            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span>{d.assignee || '담당 미지정'}</span>
+              <span className={!isComplete && d.due_date && dayOffset(d.due_date, today) < 0 ? 'font-medium text-rose-700' : ''}>{due}</span>
+              {d.follow_ups.length > 0 && <span>후속 조치 {d.follow_ups.length}건</span>}
+            </span>
+            <span className="mt-2 block max-w-lg"><FollowUpProgress tasks={d.follow_ups}/></span>
+          </span>
+          {d.follow_ups.some(overdue) && !isComplete && <Badge tone="red">기한 초과</Badge>}
+          <span className="ml-auto whitespace-nowrap text-xs font-medium text-brand-700">{selection === d.id ? '접기' : '상세 보기'}</span>
+        </button>
+        {selection === d.id && <DecisionDetail decision={d} tasks={d.follow_ups.filter(matchTask).sort(sort === 'due' ? dueSort : latestSort)}
+          {...{ admin, canWrite, overdue, saveTask, removeDecision }} saveDecision={updateDecision}/>}
+      </Card>}) : <EmptyState title="조건에 맞는 의사결정이 없습니다"/>}
+      {standalone.some(matchTask) && <Card className="p-4"><h2 className="font-semibold">독립 후속 조치</h2>
+        {standalone.filter(matchTask).sort(sort === 'due' ? dueSort : latestSort).map(task => <TaskCard key={task.id}
+          task={task} overdue={overdue} edit={canWrite ? () => setStandaloneEdit(task.id) : null}/>)}</Card>}
+    </> : !error && <Loading/>}
+  </main>
 }

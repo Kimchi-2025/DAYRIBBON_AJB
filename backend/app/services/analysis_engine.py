@@ -172,18 +172,24 @@ def _mk_analysis(db, company_id, analysis_type, title, summary, details,
     return a
 
 
-def _mk_alert(db, company_id, severity, category, title, message, related_type="", related_id=None):
-    # 동일 제목의 미해결 알림이 최근 7일 내 있으면 중복 생성하지 않음
-    from datetime import timedelta
-    cutoff = datetime.utcnow() - timedelta(days=7)
-    dup = (
-        db.query(RiskAlert)
-        .filter(RiskAlert.company_id == company_id, RiskAlert.title == title,
-                RiskAlert.status != "acknowledged", RiskAlert.created_at >= cutoff)
-        .first()
-    )
-    if dup:
-        return None
+def _mk_alert(db, company_id, severity, category, title, message,
+              related_type="", related_id=None):
+    # 새 감지 경로는 대상과 기준 기간을 식별자로 사용해 반복 실행을 멱등 처리한다.
+    # 같은 등급이면 문구/관측값을 갱신하되 사용자의 읽음·인지 상태는 보존한다.
+    dedup_key = related_type.startswith("risk:") or related_type.startswith("news_item:")
+    if dedup_key:
+        previous = (
+            db.query(RiskAlert)
+            .filter(RiskAlert.company_id == company_id,
+                    RiskAlert.related_type == related_type,
+                    RiskAlert.related_id == related_id)
+            .order_by(RiskAlert.created_at.desc(), RiskAlert.id.desc())
+            .first()
+        )
+        if previous and previous.severity == severity:
+            previous.title = title
+            previous.message = message
+            return None
     a = RiskAlert(
         company_id=company_id, severity=severity, category=category,
         title=title, message=message, related_type=related_type, related_id=related_id,
@@ -222,6 +228,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
         return []
     company = db.get(Company, company_id)
     created = []
+    period = str(kpis.get("month") or "latest")
 
     # 1) 환율 위험 — 외화 결제 비중을 감안해 등급 보정
     fx_pct = kpis.get("fx_mom_pct_series") or kpis.get("fx_mom_pct") or 0
@@ -240,6 +247,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
                 f"최근 1개월 원/달러 환율이 {fx_pct:+.1f}% 변동했습니다. "
                 f"외화 결제 비중 {company.fx_settlement_ratio*100:.0f}% 기준 단순 환산 시 "
                 f"연간 수입 비용이 약 {fmt_krw(impact_amt)} 증가할 수 있습니다(조건 동일 가정의 시나리오).",
+                related_type=f"risk:fx:{period}",
             )
             if a:
                 created.append(a)
@@ -257,6 +265,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"영업이익률 전년동월 대비 {drop:.1f}%p 하락",
             f"최근 월 영업이익률 {kpis['op_margin']}%로 전년동월 대비 {kpis['op_margin_yoy']:+.1f}%p 변동했습니다. "
             f"원자재 비용 비중({kpis['raw_material_ratio']}%)과 제품별 수익률을 점검하세요.",
+            related_type=f"risk:profitability:{period}",
         )
         if a:
             created.append(a)
@@ -272,6 +281,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"매출 전년동기 대비 {yoy:+.1f}% 감소",
             f"최근 월 매출 {fmt_krw(kpis['revenue'])}로 전년동기 대비 {yoy:+.1f}%입니다. "
             f"주요 거래처별 매출과 산업 수요 지표를 함께 확인하세요.",
+            related_type=f"risk:revenue:{period}",
         )
         if a:
             created.append(a)
@@ -284,6 +294,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             db, company_id, "주의", "원가",
             f"원자재 비용 비중 {kpis['raw_material_ratio']}%로 상승",
             "매출 대비 원자재 구매 비용 비중이 높습니다. 원자재 가격 추이와 장기 공급 계약 조건을 검토하세요.",
+            related_type=f"risk:material_cost:{period}",
         )
         if a:
             created.append(a)
@@ -294,6 +305,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             db, company_id, "관심", "거래처",
             f"최대 거래처 매출 의존도 {kpis['top1_customer_share']}%",
             "특정 거래처에 매출이 집중되어 있습니다. 해당 거래처의 수요 변동이 실적에 직접 영향을 줍니다.",
+            related_type=f"risk:customer_concentration:{period}",
         )
         if a:
             created.append(a)
@@ -317,6 +329,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             db, company_id, "관심", "뉴스",
             f"부정적 산업 뉴스: {neg.title[:60]}",
             f"관련성 {neg.relevance_score}점의 부정적 뉴스가 등록되었습니다. {neg.impact_on_company}",
+            related_type=f"news_item:{neg.id}", related_id=neg.id,
         )
         if a:
             created.append(a)

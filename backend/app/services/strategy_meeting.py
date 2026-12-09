@@ -123,7 +123,7 @@ def build_context(record, strategy_id, db=None):
             "analysis_limits": a.get("evidence_and_limits")}
 
 
-def send(db, meeting, record, user, content):
+def send(db, meeting, record, user, content, simulation_ids=()):
     company = db.get(Company, meeting.company_id)
     if not company.allow_external_ai:
         raise HTTPException(403, "기업 설정에서 외부 AI 사용을 허용해야 합니다.")
@@ -134,8 +134,15 @@ def send(db, meeting, record, user, content):
         raise HTTPException(429, "기업 월간 AI 토큰 예산을 초과했습니다.")
     context = build_context(record, meeting.strategy_id, db)
     attached = simulation_links.meeting_runs(db, user, meeting)
+    attached_ids = {simulation["simulation_id"] for simulation in attached}
+    selected_ids = set(simulation_ids)
+    if not selected_ids <= attached_ids:
+        raise HTTPException(422, "이 회의에 첨부된 시뮬레이션만 참조할 수 있습니다.")
+    refs = sorted(selected_ids | (simulation_links.mentioned_ids(content) & attached_ids))
     if attached:
         context["attached_simulations"] = attached
+    if refs:
+        context["current_question_simulation_ids"] = refs
     history = db.query(StrategyMessage).filter_by(meeting_id=meeting.id, status="complete").order_by(StrategyMessage.id).all()
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": "저장 분석 자료:\n" + json.dumps(context, ensure_ascii=False)}]
@@ -148,7 +155,7 @@ def send(db, meeting, record, user, content):
         db.rollback()
         raise HTTPException(409, "이 회의는 응답 생성 중입니다.")
     message = StrategyMessage(meeting_id=meeting.id, role="user", content=content,
-                              created_by=user.id, status="pending")
+                              created_by=user.id, status="pending", metadata_json={"simulation_ids": refs})
     db.add(message); db.commit()
     started = perf_counter()
     try:
@@ -163,6 +170,7 @@ def send(db, meeting, record, user, content):
         # 잘린 응답도 저장하지만 정상 완료로 오인하지 않는다.
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError("empty_response")
+        meta["simulation_ids"] = sorted(simulation_links.mentioned_ids(answer) & attached_ids)
         message.status = "complete"
         db.add(StrategyMessage(meeting_id=meeting.id, role="assistant", content=answer,
                               metadata_json=meta, status="complete" if choice.get("finish_reason") == "stop" else "partial"))
@@ -170,7 +178,7 @@ def send(db, meeting, record, user, content):
                               prompt_tokens=usage.get("prompt_tokens", 0), completion_tokens=usage.get("completion_tokens", 0), latency_ms=meta["response_ms"])
     except Exception as exc:
         message.status = "failed"
-        message.metadata_json = {"error_type": type(exc).__name__}
+        message.metadata_json = {**message.metadata_json, "error_type": type(exc).__name__}
         llm_provider._log_call(db, meeting.company_id, "error", model=MODEL, purpose="strategy_meeting", error=type(exc).__name__)
         db.query(StrategyMeeting).filter_by(id=meeting.id).update({"busy": False})
         db.commit()
