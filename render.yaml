@@ -14,7 +14,7 @@
 
 services:
   - type: web
-    name: dayribbon-api
+    name: dayribbon-ajb-api
     runtime: docker
     plan: free
     dockerfilePath: ./backend/Dockerfile
@@ -30,7 +30,7 @@ services:
       - key: DB_SSL_REQUIRED
         value: "1"
       - key: CORS_ORIGINS
-        value: https://dayribbon-web.onrender.com
+        value: https://dayribbon-ajb-web.onrender.com
       - key: FINANCE_API_BASE_URL
         value: https://ajb-finance.duckdns.org
       - key: TOKEN_TTL_HOURS
@@ -44,21 +44,9 @@ services:
         sync: false
       - key: LLM_MODEL
         sync: false
-      - key: EXIM_API_KEY
-        sync: false
-      - key: ECOS_API_KEY
-        sync: false
-      - key: FRED_API_KEY
-        sync: false
-      - key: EIA_API_KEY
-        sync: false
-      - key: DART_API_KEY
-        sync: false
-      - key: DART_CORP_CODES
-        sync: false
 
   - type: web
-    name: dayribbon-web
+    name: dayribbon-ajb-web
     runtime: static
     buildCommand: cd frontend && npm ci && npm run build
     staticPublishPath: frontend/dist
@@ -69,4 +57,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE
-        value: https://dayribbon-api.onrender.com
+        value: https://dayribbon-ajb-api.onrender.com
