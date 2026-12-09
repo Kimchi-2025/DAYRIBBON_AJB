@@ -1369,3 +1369,4 @@
 - Render 배포 전 기존 운영 DB를 백업하고 TLS 연결, `FINANCE_API_BASE_URL=https://ajb-finance.duckdns.org`, 웹 CORS를 확인한다. 백엔드 컨테이너 시작 로그에서 Alembic 적용과 `/api/health` 정상 응답을 확인한다. 실제 TiDB 마이그레이션과 Render 배포는 별도 검증 범위다.
 - 보류 과제는 TiDB 영구 저장, ERP v5, 추가 위험 알림, RAG, Tool Calling, PDF·이메일, 성과 자동 평가, 신규 AI 분석의 추천 시뮬레이션 조건 실제 검증이다.
 - 통합 커밋 `964ef31`의 [첫 GitHub Actions 실행](https://github.com/tjdrms8353-spec/final-project/actions/runs/48226805686)에서 프런트엔드 빌드는 통과했다. 백엔드는 앞선 파이프라인 테스트와 중복 방지 테스트가 같은 기업·기준월의 알림을 공유해 1건 실패했다(237건 통과, 6건 건너뜀). 중복 방지 테스트에 독립 기업을 사용하고 기존 건수·등급 변경·확인 상태 검증을 유지했다. 관련 테스트 2건이 로컬에서 통과했다.
+- CI 수정 커밋 `9c3b629`을 개인 브랜치와 `develop`에 반영했다. GitHub Actions에서 전체 백엔드 pytest 238건 통과·6건 건너뜀과 프런트엔드 빌드 통과를 확인했다. [GitHub Actions 실행 결과](https://github.com/tjdrms8353-spec/final-project/actions/runs/48227059971)
