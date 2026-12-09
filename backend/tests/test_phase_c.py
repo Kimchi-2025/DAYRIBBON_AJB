@@ -209,12 +209,13 @@ def _llm_http_response(payload=None):
 def test_llm_analyses_success(db, llm_env, monkeypatch):
     monkeypatch.setattr(llm_provider, "_chat_completions",
                         lambda payload: _llm_http_response())
+    previous = db.query(LlmCall.id).order_by(LlmCall.id.desc()).first()
     res = llm_provider.run_llm_analyses(db, llm_env.id, "manual")
     assert res and len(res) == 3
     assert all(a.engine == "llm:test-model" for a in res)
     # 호출 이력 기록
-    call = db.query(LlmCall).filter_by(company_id=llm_env.id,
-                                       status="ok").first()
+    call = db.query(LlmCall).filter_by(company_id=llm_env.id, status="ok",
+                                       model="test-model").filter(LlmCall.id > (previous.id if previous else 0)).one()
     assert call and call.prompt_tokens == 120
     # 위험 등급이 details에 포함
     risk = next(a for a in res if a.analysis_type == "risk")

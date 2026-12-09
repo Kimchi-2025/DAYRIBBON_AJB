@@ -9,12 +9,13 @@ def test_report_editor_validates_registry_and_strategy_issue_references():
         "evidence_registry": [{"id": "e1"}],
         "chart_registry": [{"id": "chart:revenue"}],
         "table_registry": [{"id": "table:kpi"}],
+        "kpi_registry": {"items": [{"id": "kpi:revenue"}]},
         "analysis_result": {"analysis": {"key_issues": [{"issue_id": "I1"}],
                          "strategies": [{"strategy_id": "S1"}]}}
     }
     payload = {
         "report_title": "월간 보고서",
-        "executive_summary": {"headline": "상황 요약", "key_messages": [], "selected_kpi_refs": [],
+        "executive_summary": {"headline": "상황 요약", "key_messages": [], "selected_kpi_refs": ["kpi:revenue"],
             "priority_issue_ids": ["I1"], "key_risks": [], "growth_opportunities": [], "ceo_decisions": [], "evidence_ids": ["e1"]},
         "sections": [{"section_id": "finance", "title": "재무", "headline": "핵심", "short_commentary": "설명",
             "exhibits": [{"exhibit_type": "chart", "data_ref": "chart:revenue", "title": "매출", "commentary": "설명", "evidence_ids": ["e1"]}]}],

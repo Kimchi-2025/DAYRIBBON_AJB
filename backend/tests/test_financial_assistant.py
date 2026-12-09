@@ -89,13 +89,17 @@ def test_assistant_llm_is_opt_in_and_falls_back_on_provider_error(client, owner_
         })
 
     monkeypatch.setattr(llm_provider.httpx, "post", reply)
+    company_url = "/api/company"
+    previous = client.get(company_url, headers=owner_headers).json()["allow_external_ai"]
+    request.addfinalizer(lambda: client.put(company_url, headers=owner_headers,
+                                            json={"allow_external_ai": previous}))
+    disabled = client.put(company_url, headers=owner_headers, json={"allow_external_ai": False})
+    assert disabled.status_code == 200
     rules = client.post(ASSISTANT, headers=owner_headers, json=question).json()
     assert rules["mode"] == "rules" and messages == []
 
     enabled = client.put("/api/company", headers=owner_headers, json={"allow_external_ai": True})
     assert enabled.status_code == 200, enabled.text
-    request.addfinalizer(lambda: client.put("/api/company", headers=owner_headers,
-                                            json={"allow_external_ai": False}))
     result = client.post(ASSISTANT, headers=owner_headers, json=question).json()
     assert result["mode"] == "llm" and "변경 이력" in result["next_step"]
     assert "임의 금액" not in result["answer"]

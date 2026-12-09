@@ -1,5 +1,7 @@
 ﻿from types import SimpleNamespace
 
+import httpx
+
 from app.services.finance_market_provider import FinanceMarketProvider
 
 
@@ -9,7 +11,17 @@ def _response(payload, status_code=200):
 
 
 def test_indicator_catalog_keeps_catalog_but_masks_post_cutoff_values(monkeypatch):
+    catalogs = set()
+
     def fake_get(url, **kwargs):
+        if url.endswith("/indicators/RATE/series"):
+            return _response({}, status_code=404)
+        assert url.endswith("/indicators")
+        category = httpx.QueryParams(kwargs["params"])["data_type"]
+        catalogs.add(category)
+        if category == "industry":
+            return _response({"indicators": []})
+        assert category == "financial_economic"
         return _response({"indicators": [
             {"indicator_id": "RATE", "name": "Base rate", "value": 3.5,
              "unit": "%", "source": "Central Bank", "frequency": "monthly",
@@ -20,6 +32,7 @@ def test_indicator_catalog_keeps_catalog_but_masks_post_cutoff_values(monkeypatc
         ]})
     monkeypatch.setattr("app.services.finance_market_provider.httpx.get", fake_get)
     result = FinanceMarketProvider("http://finance").catalog("2026-12-02")
+    assert catalogs == {"financial_economic", "industry"}
     assert len(result["indicators"]) == 2
     assert result["indicators"][0]["status"] == "unavailable"
     assert result["indicators"][0]["value"] is None
@@ -80,7 +93,8 @@ def test_korean_market_index_filters_null_and_post_cutoff_points(monkeypatch):
     result = provider.market_series("KOSPI", "2026-12-02", start="2026-11-29")
     assert [p["price"] for p in result["points"]] == [100]
     assert result["latest"]["time"] == "2026-11-30"
-    assert calls[0][1]["start"] == "2026-11-29"
+    assert httpx.QueryParams(calls[0][1])["start"] == "2026-11-29"
+    assert httpx.QueryParams(calls[0][1])["end"] == "2026-12-02"
 
 
 def test_company_profile_relevance_uses_finance_indicator_ids():

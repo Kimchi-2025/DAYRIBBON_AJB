@@ -56,8 +56,9 @@ def test_viewer_write_forbidden(client, viewer_headers):
 
 
 def test_monthly_upsert_and_pipeline(client, owner_headers):
+    month = "2098-11"
     r = client.post("/api/financial/monthly", headers=owner_headers, json={
-        "month": "2026-11", "revenue": 8800000000, "operating_profit": 850000000,
+        "month": month, "revenue": 8800000000, "operating_profit": 850000000,
         "raw_material_cost": 5100000000, "labor_cost": 1180000000,
         "other_cost": 1650000000, "export_amount": 5500000000,
         "import_amount": 3300000000, "fx_avg_rate": 1435.0,
@@ -66,7 +67,7 @@ def test_monthly_upsert_and_pipeline(client, owner_headers):
     assert r.json()["pipeline"]["new_analyses"] >= 1
 
     rows = client.get("/api/financial/monthly", headers=owner_headers).json()
-    assert any(m["month"] == "2026-11" for m in rows)
+    assert any(m["month"] == month and m["revenue"] == 8800000000 for m in rows)
 
 
 def test_monthly_bad_month_format(client, owner_headers):
