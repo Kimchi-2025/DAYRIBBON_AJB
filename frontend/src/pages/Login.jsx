@@ -21,7 +21,8 @@ export default function Login() {
   const [isDemo, setIsDemo] = useState(false)
 
   useEffect(() => {
-    api('/api/health').then(h => setIsDemo(h.mode?.includes('demo'))).catch(() => {})
+    // 데모 워크스페이스는 운영(service)에도 심어져 있으므로 demo/service 모두 원클릭 로그인 제공
+    api('/api/health').then(h => setIsDemo(!!h.mode?.match(/demo|service/))).catch(() => {})
   }, [])
 
   const submit = async (e) => {
@@ -32,6 +33,18 @@ export default function Login() {
       nav('/app/dashboard')
     } catch (err) {
       setError(err.message || '로그인에 실패했습니다.')
+    } finally { setBusy(false) }
+  }
+
+  // 데모 원클릭 로그인 — 입력 없이 버튼 한 번으로 해당 권한 계정으로 로그인
+  const quickLogin = async (demoEmail) => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await login(demoEmail, 'demo1234')
+      nav('/app/dashboard')
+    } catch (err) {
+      setError(err.message || '데모 로그인에 실패했습니다.')
     } finally { setBusy(false) }
   }
 
@@ -77,15 +90,15 @@ export default function Login() {
           </form>
           {isDemo && (
             <div className="mt-6">
-              <div className="text-xs font-medium text-slate-500 mb-2">권한별 데모 계정</div>
+              <div className="text-xs font-medium text-slate-500 mb-2">권한별 데모 계정 — 클릭 한 번으로 바로 로그인됩니다</div>
               <div className="space-y-1.5">
                 {DEMO_ACCOUNTS.map(a => (
-                  <button key={a.email} type="button"
-                    onClick={() => { setEmail(a.email); setPassword('demo1234') }}
+                  <button key={a.email} type="button" disabled={busy}
+                    onClick={() => quickLogin(a.email)}
                     className="w-full text-left border border-slate-200 rounded-lg px-3 py-2 hover:border-brand-400 hover:bg-brand-50/50 transition-colors">
                     <div className="flex justify-between items-center">
                       <span className="text-sm font-medium text-slate-800">{a.role} · {a.email}</span>
-                      <span className="text-[11px] text-slate-400">{a.desc}</span>
+                      <span className="text-[11px] text-brand-500">{a.desc} · 클릭하여 로그인 →</span>
                     </div>
                   </button>
                 ))}
