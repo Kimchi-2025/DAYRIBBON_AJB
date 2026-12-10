@@ -15,7 +15,7 @@ COMPANY_NAME = "(데모) 한빛세미텍"
 
 def authorize_demo_erp(db, user):
     """서버에서 확인한 활성 사용자와 기업 설정을 모든 조회 경로에 적용한다."""
-    if config.IS_PROD or not config.DEMO_EVENTS_ENABLED:
+    if not config.ERP_DEMO_ENABLED:
         raise HTTPException(404, "ERP 시연 데이터가 비활성화되어 있습니다.")
     if not isinstance(user, User) or user.id is None or not user.is_active:
         raise HTTPException(401, "인증된 사용자가 필요합니다.")
@@ -50,6 +50,9 @@ class VersionedDemoERPProvider:
 
     def availability(self, db, user):
         authorize_demo_erp(db, user)
+        return self.availability_for_company()
+
+    def availability_for_company(self):
         areas = sorted({item["area_key"] for item in self._datasets()})
         return [{"area_key": area, "source": "ERP", "provider": "demo_erp",
                  "generated_data": True, "status": "available"} for area in areas]

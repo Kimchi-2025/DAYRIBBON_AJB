@@ -10,7 +10,7 @@
 # 접속 문자열(mysql+pymysql://user:pass@host:4000/dayribbon)을 확보해 둘 것.
 # Blueprint 생성 시 DATABASE_URL 값을 입력하면 된다.
 #
-# 배포 후 확인: https://dayribbon-api.onrender.com/api/health
+# 배포 후 확인: https://dayribbon-ajb-api-a34o.onrender.com/api/health
 
 services:
   - type: web
@@ -30,13 +30,17 @@ services:
       - key: DB_SSL_REQUIRED
         value: "1"
       - key: CORS_ORIGINS
-        value: https://dayribbon-ajb-web.onrender.com
+        value: https://dayribbon-ajb-web-a34o.onrender.com
       - key: FINANCE_API_BASE_URL
         value: https://ajb-finance.duckdns.org
       - key: TOKEN_TTL_HOURS
         value: "168"
       - key: AUTO_ANALYSIS_INTERVAL_SEC
         value: "600"
+      - key: SCHEDULER_ENABLED
+        value: "0"
+      - key: ERP_DEMO_ENABLED
+        value: "1"
       # 아래 키들은 배포 후 Dashboard에서 필요 시 입력 (비워두면 해당 기능 비활성/폴백)
       - key: LLM_API_KEY
         sync: false
@@ -57,4 +61,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_BASE
-        value: https://dayribbon-ajb-api.onrender.com
+        value: https://dayribbon-ajb-api-a34o.onrender.com

@@ -29,10 +29,10 @@ def test_versioned_demo_package_provenance_and_filters(client, db, owner_headers
     with pytest.raises(HTTPException) as denied:
         provider.fetch("orders", db, other_user)
     assert denied.value.status_code == 404
-    monkeypatch.setattr(config, "IS_PROD", True)
+    monkeypatch.setattr(config, "ERP_DEMO_ENABLED", False)
     with pytest.raises(HTTPException):
         provider.fetch("orders", db, user)
-    monkeypatch.setattr(config, "IS_PROD", False)
+    monkeypatch.setattr(config, "ERP_DEMO_ENABLED", True)
     payload = provider.fetch("orders", db, user, start_date="2027-01-01", end_date="2027-03-01", limit=5)
     assert payload["metadata"]["source"] == "ERP"
     assert payload["metadata"]["provider"] == "demo_erp"
@@ -72,6 +72,9 @@ def test_demo_erp_route_requires_active_demo_company_settings(client, db, owner_
     assert analysis.json()["order_backlog"]["value"]["KRW"] == 4_293_980_000
     assert client.get("/api/erp/demo/unknown", headers=owner_headers).status_code == 404
     assert client.get("/api/company/analysis-context", headers=owner_headers).status_code == 200
+    context = client.get("/api/company/analysis-context", headers=owner_headers).json()
+    erp_sources = [row for row in context["data_sources"] if row["source"] == "ERP"]
+    assert erp_sources and all(row["status"] == "available" for row in erp_sources)
     saved = client.put("/api/company/analysis-settings", headers=owner_headers, json={"goals": {"monthly_revenue": 0}})
     assert saved.status_code == 200
     assert saved.json()["settings"]["goals"]["monthly_revenue"]["value"] == 0

@@ -318,5 +318,20 @@ def build_analysis_context(db: Session, company_id: int):
             if key in TEMPLATES[template_settings["template_id"]]["kpis"]
         ],
         "data_sources": _internal_sources(db, company, company_id) + _external_sources(db, company_id)
-                        + UnconfiguredERPProvider().availability(),
+                        + _erp_sources(db, company, saved),
     }
+
+
+def _erp_sources(db, company, saved):
+    """Expose v4 availability only for its opted-in demo company."""
+    from .. import config
+    from .erp_demo_provider import COMPANY_ID, COMPANY_NAME, VersionedDemoERPProvider
+
+    prefs = saved.data_preferences if saved and saved.data_preferences else {}
+    if (config.ERP_DEMO_ENABLED and company.id == COMPANY_ID and company.name == COMPANY_NAME
+            and prefs.get("include_erp") is True and prefs.get("allow_generated_data") is True):
+        try:
+            return VersionedDemoERPProvider().availability_for_company()
+        except (FileNotFoundError, ValueError):
+            pass
+    return UnconfiguredERPProvider().availability()
