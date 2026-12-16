@@ -30,3 +30,12 @@ backend/data/*.db
 *.sqlite*
 *.tmp
 *.tmp.*
+
+# EC2/duckdns 인증정보 — 절대 커밋 금지
+duckdns-token.txt
+*.pem
+
+# 시연 영상 중간 산출물 — 스크립트로 재생성 가능
+docs/ppt_assets_v3/_audio/
+docs/ppt_assets_v3/_vidtmp/
+docs/ppt_assets_v3/demo_video_raw.webm
