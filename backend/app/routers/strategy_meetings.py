@@ -84,8 +84,14 @@ def listing(limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0),
     has_messages = db.query(StrategyMessage.id).filter(
         StrategyMessage.meeting_id == StrategyMeeting.id).exists()
     q = db.query(StrategyMeeting).filter(StrategyMeeting.company_id == user.company_id, has_messages)
-    return {"items": [header(r) for r in q.order_by(StrategyMeeting.id.desc()).offset(offset).limit(limit)],
-            "total": q.count()}
+    items = []
+    for r in q.order_by(StrategyMeeting.id.desc()).offset(offset).limit(limit):
+        # 목록 주제 구분용: 추천 전략명을 우선 쓰고 없으면 최초 사용자 질문의 앞부분을 쓴다.
+        first = db.query(StrategyMessage.content).filter(
+            StrategyMessage.meeting_id == r.id, StrategyMessage.role == "user") \
+            .order_by(StrategyMessage.id).first()
+        items.append({**header(r), "first_question": (first[0][:80] if first else None)})
+    return {"items": items, "total": q.count()}
 
 
 @router.get("/analyses/{analysis_id}/questions")
@@ -116,6 +122,15 @@ def send(meeting_id: int, body: SendMessage, user: User = Depends(get_current_us
     service.send(db, record, analysis, user, body.content, body.simulation_ids)
     db.refresh(record)
     return detail(db, user, record)
+
+
+@router.post("/{meeting_id}/decision-draft")
+def decision_draft(meeting_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """회의 대화 → AI 구조화 의사결정 안건 초안. 등록은 별도(기존 /api/decisions)로 CEO가 확정한다."""
+    membership(db, user, True)
+    record = get_meeting(db, user, meeting_id)
+    analysis = service.analysis_for(db, user.company_id, record.analysis_result_id)
+    return service.draft_decision(db, record, analysis, user)
 
 
 @router.put("/{meeting_id}/simulations/{simulation_id}")

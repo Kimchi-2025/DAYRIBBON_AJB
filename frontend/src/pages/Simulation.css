@@ -55,8 +55,24 @@
 .risk-sim__presets, .risk-sim__actions, .risk-sim__part-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .risk-sim__presets button, .risk-sim__actions button, .risk-sim__part-actions button { background: #f1f4fa; }
 .risk-sim__actions { margin-top: .85rem; }
+.risk-sim__actions--top { margin-top: 0; }
+/* 회의 복귀 등 링크도 버튼으로 보이도록 동일한 크기·테두리를 적용한다. */
+.risk-sim__secondary, .risk-sim__actions a.risk-sim__primary--link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .45rem .9rem;
+  border-radius: .45rem;
+  font-size: .82rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.risk-sim__secondary { border: 1px solid var(--sim-border); background: #f1f4fa; color: var(--sim-ink); }
+.risk-sim__secondary:hover { background: #e6ecf6; }
+.risk-sim__actions a.risk-sim__primary--link { background: var(--sim-accent); color: #fff; }
 .risk-sim__back { align-self: center; color: var(--sim-accent); padding: .4rem; font-size: .82rem; }
 .risk-sim__panel .risk-sim__actions .risk-sim__primary { flex: 1; }
+.risk-sim__panel .risk-sim__actions .risk-sim__primary--link { flex: none; }
 .risk-sim__amount { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, auto); gap: .35rem; align-items: start; }
 .risk-sim__source { background: #edf4fc; color: #3e5270; padding: .42rem .55rem; border-radius: .4rem; font-size: .8rem; }
 .risk-sim__checkbox { display: flex; align-items: center; gap: .4rem; margin-top: .8rem; font-size: .82rem; }
@@ -69,6 +85,15 @@
 .risk-sim__kpis strong { font-size: 1.05rem; }
 .risk-sim__kpis [data-risk="true"] strong { color: #a33a32; }
 .risk-sim__kpis span, .risk-sim__kpis small { color: var(--sim-muted); font-size: .77rem; }
+/* 개선/악화/변동 없음 구분 — 기존 정상·위험·주의 색상 재사용. */
+.risk-sim__kpis small[data-tone="improve"] { color: #126142; font-weight: 650; }
+.risk-sim__kpis small[data-tone="worse"] { color: #a33a32; font-weight: 650; }
+.risk-sim__kpis small[data-tone="warn"] { color: #805913; font-weight: 650; }
+/* 저장된 시나리오 조건(읽기 전용). */
+.risk-sim__conditions { display: grid; gap: .5rem; margin: .6rem 0 0; font-size: .82rem; }
+.risk-sim__conditions div { display: grid; gap: .1rem; padding: .45rem .55rem; border: 1px solid var(--sim-border); border-radius: .45rem; background: #f7f9fd; }
+.risk-sim__conditions dt { color: var(--sim-muted); font-size: .74rem; font-weight: 650; }
+.risk-sim__conditions dd { color: var(--sim-ink); }
 .risk-sim__chart { width: 100%; height: 16rem; min-width: 0; font-size: .75rem; }
 .risk-sim__detail { padding-block: .65rem; }
 .risk-sim__detail details { margin-top: 0; }

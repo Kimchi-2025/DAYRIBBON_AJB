@@ -6,15 +6,22 @@
 향후 LLM 연동 시 이 모듈을 대체할 수 있도록 compute_kpis/run_analysis 인터페이스를 유지한다.
 """
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+from time import monotonic
+import logging
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from fastapi import HTTPException
 
 from ..models import (
     AnalysisResult, Company, CustomerMonthly, FinancialMonthly, MarketSeries,
     NewsItem, Notification, NotificationSetting, ProductMonthly, RiskAlert,
 )
 from ..utils import company_or_common, fmt_krw, month_range, prev_month
+
+logger = logging.getLogger(__name__)
 
 DEMO_DISCLAIMER = (
     "본 분석은 실제 AI/LLM이 아닌 규칙 기반 데모 분석 엔진의 결과입니다. "
@@ -190,6 +197,12 @@ def _mk_alert(db, company_id, severity, category, title, message,
             previous.title = title
             previous.message = message
             return None
+        if (previous and related_type.startswith(("risk:erp:", "risk:kpi:"))
+                and _RISK_SEVERITY_ORDER.get(severity, 99) > _RISK_SEVERITY_ORDER.get(previous.severity, 99)):
+            previous.severity = severity
+            previous.title = title
+            previous.message = message
+            return None
     a = RiskAlert(
         company_id=company_id, severity=severity, category=category,
         title=title, message=message, related_type=related_type, related_id=related_id,
@@ -221,13 +234,235 @@ def _setting(db, company_id, flag: str) -> bool:
     return getattr(st, flag, True) if st else True
 
 
+
+_ERP_SCAN_CACHE = {}
+_RISK_SEVERITY_ORDER = {"심각": 0, "위험": 1, "주의": 2, "관심": 3, "정상": 4}
+
+
+def _risk_decimal(value):
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def _management_risk_candidates(summary):
+    """관리 분석의 검증된 v5 결과에서 대응 가능한 현재·미래 위험만 구조화한다."""
+    source = summary.get("erp_source") or {}
+    as_of, snapshot = summary.get("as_of"), summary.get("erp_snapshot_as_of")
+    if (source.get("provider") != "demo_erp" or source.get("generated_data") is not True
+            or source.get("selected_source") != "demo" or not as_of or not snapshot):
+        return []
+    candidates = []
+
+    def add(key, severity, category, title, evidence, expected, scenario, screen,
+            scenario_key=None):
+        candidates.append({
+            "related_type": key, "severity": severity, "category": category,
+            "subject": title, "title": f"ERP 위험: {title}",
+            "expected_date": expected, "scenario": scenario,
+            "scenario_key": scenario_key, "evidence": evidence, "screen": screen,
+            "message": (f"기업 ID: {summary.get('company_id')}; 위험 유형/대상: {title}; "
+                        f"분석 기준일: {as_of}; 예상 발생일: {expected or '해당 없음'}; "
+                        f"등급: {severity}; 근거: {evidence}; 시나리오: {scenario}; "
+                        f"스냅샷: {snapshot}; 데이터 출처: demo_erp v5 (생성 시연 데이터); "
+                        f"관련 화면: {screen}"),
+        })
+
+    # 현금 부족과 최소 운영현금 미달은 하나의 현금 알림으로 묶는다.
+    scenario_labels = {"confirmed": "확정 거래", "base": "기본 시나리오", "investment": "투자 계획 포함"}
+    breaches = []
+    for priority, scenario in enumerate(("confirmed", "base", "investment")):
+        entry = (summary.get("cash_flow") or {}).get(scenario) or {}
+        value = entry.get("value")
+        if entry.get("status") not in {"available", "partial"} or not isinstance(value, dict):
+            continue
+        minimum = _risk_decimal(value.get("minimum_balance"))
+        cash_date, target_date = value.get("first_cash_shortage"), value.get("first_below_minimum")
+        if minimum is None or (not cash_date and not target_date):
+            continue
+        severity = "위험" if cash_date or minimum < 0 else "주의"
+        required = _risk_decimal(value.get("required_liquidity"))
+        floor = minimum + required if required is not None and required > 0 else None
+        comparison = ("잔액 0원 미만" if cash_date or minimum < 0 else
+                      f"최소 운영현금 {floor:,.0f}원 미달" if floor is not None else "설정 최소 운영현금 미달")
+        breaches.append((_RISK_SEVERITY_ORDER[severity], priority, severity,
+                         cash_date or target_date, scenario,
+                         f"13주 최저잔액 {minimum:,.0f}원; 비교기준 {comparison}"))
+    if breaches:
+        _, _, grade, expected, scenario, evidence = min(breaches)
+        add("risk:erp:cash", grade, "현금흐름", "미래 현금 부족 또는 최소 운영현금 미달",
+            evidence, expected, scenario_labels[scenario], "현금흐름 분석",
+            scenario_key=scenario)
+
+    # 물리 재고는 안전재고·확정 수요·계획 수요를 별도 위험으로 식별한다.
+    inv_entry = summary.get("inventory") or {}
+    inventory = inv_entry.get("value")
+    if inv_entry.get("status") in {"available", "partial"} and isinstance(inventory, list):
+        for row in inventory:
+            material_id = str(row.get("material_id") or "").strip()
+            if not material_id:
+                continue
+            target = sha256(material_id.encode("utf-8")).hexdigest()[:10]
+            label, unit = row.get("material_name") or material_id, row.get("unit") or "단위 미확인"
+            safety_gap = _risk_decimal(row.get("safety_shortage_qty")) or Decimal(0)
+            if safety_gap > 0:
+                add(f"risk:erp:inv:{target}:safety", "주의", "재고·자재 부족",
+                    f"{label} 안전재고 미달",
+                    f"자재 ID {material_id} ({label}); 가용재고 {row.get('available_qty')} {unit}; 안전재고 {row.get('safety_stock_qty')} {unit}; 부족 {safety_gap} {unit}",
+                    as_of, "현재 스냅샷", "재고 분석", scenario_key="snapshot")
+            scenarios = row.get("scenarios") or {}
+            confirmed, planned = scenarios.get("confirmed") or {}, scenarios.get("all_planned") or {}
+            confirmed_gap = _risk_decimal(confirmed.get("maximum_shortage_qty")) or Decimal(0)
+            first = confirmed.get("first_shortage")
+            if confirmed_gap > 0 and isinstance(first, dict):
+                add(f"risk:erp:inv:{target}:confirmed", "위험", "재고·자재 부족",
+                    f"{label} 확정 수요 부족",
+                    f"자재 ID {material_id} ({label}); 최초 부족 {first.get('shortage_qty')} {unit}; 최대 부족 {confirmed_gap} {unit}; 확정 주문 연결 수요",
+                    first.get("date"), "확정 수요", "재고 분석", scenario_key="confirmed")
+            planned_gap = _risk_decimal(planned.get("maximum_shortage_qty")) or Decimal(0)
+            first = planned.get("first_shortage")
+            if planned_gap > confirmed_gap and isinstance(first, dict):
+                add(f"risk:erp:inv:{target}:planned", "관심", "재고·자재 부족",
+                    f"{label} 계획 수요 추가 부족",
+                    f"자재 ID {material_id} ({label}); 계획 포함 최대 부족 {planned_gap} {unit}; 확정 수요 대비 추가 부족 {planned_gap-confirmed_gap} {unit}",
+                    first.get("date"), "계획 수요 포함(확정 수요 대비 추가분)", "재고 분석",
+                    scenario_key="all_planned")
+
+    # 확정 연체만 통화별로 집계하고 외화 환산·혼합을 하지 않는다.
+    liq_entry = summary.get("liquidity") or {}
+    liquidity = liq_entry.get("value")
+    if liq_entry.get("status") in {"available", "partial"} and isinstance(liquidity, dict):
+        for side, label in (("receivables", "매출채권"), ("payables", "매입채무")):
+            account = liquidity.get(side) or {}
+            if account.get("status") != "available":
+                continue
+            totals = {}
+            for item in account.get("overdue_items") or []:
+                due, amount = item.get("due_date"), _risk_decimal(item.get("remaining_amount"))
+                currency = str(item.get("currency") or "").upper()
+                if (item.get("status") != "confirmed" or not due or due >= as_of
+                        or amount is None or amount <= 0 or not currency):
+                    continue
+                group = totals.setdefault(currency, {"amount": Decimal(0), "dates": [], "ids": []})
+                group["amount"] += amount
+                group["dates"].append(due)
+                if item.get("id") is not None and len(group["ids"]) < 5:
+                    group["ids"].append(str(item["id"]))
+            for currency, group in sorted(totals.items()):
+                cur_key = sha256(currency.encode("utf-8")).hexdigest()[:8]
+                ids = ", ".join(group["ids"]) or "식별자 미제공"
+                add(f"risk:erp:overdue:{side[:2]}:{cur_key}", "주의", "현금흐름",
+                    f"확정 {label} 연체 ({currency})",
+                    f"연체 잔액 {group['amount']:,.2f} {currency}; 대상 ID: {ids}; 통화별 합산, 환산 없음",
+                    min(group["dates"]), "확정 거래", "현금흐름 분석", scenario_key="confirmed")
+    return candidates
+
+
+def _record_risk_candidate(db, company_id, candidate):
+    alert = _mk_alert(db, company_id, candidate["severity"], candidate["category"],
+                      candidate["title"], candidate["message"],
+                      related_type=candidate["related_type"])
+    if alert and _setting(db, company_id, "risk_alert"):
+        _mk_notification(db, company_id, "risk", f"위험 알림: {alert.title}", alert.message)
+    return alert
+
+
+def _detect_assessment_risks(db, company_id, period):
+    """기존 위험 프로필 중 기존 KPI 알림과 겹치지 않는 평가 항목을 연결한다."""
+    from .risk_service import assess_risks
+
+    assessment = assess_risks(db, company_id)
+    if not period:
+        return []
+    selected = {"금리": "interest", "재고 부담": "inventory", "재무 안정성": "stability"}
+    created = []
+    for item in assessment.get("items", []):
+        category, grade = item.get("category"), item.get("grade")
+        if (category not in selected or not item.get("data_sufficient")
+                or grade not in {"관심", "주의", "위험", "심각"}):
+            continue
+        candidate = {
+            "related_type": f"risk:kpi:{selected[category]}", "severity": grade, "category": "KPI",
+            "title": f"KPI 위험: {category}",
+            "message": (f"기업 ID: {company_id}; 위험 유형/대상: {category}; 분석 기준월: {period}; "
+                        f"예상 발생일: 해당 없음(정기 KPI 평가); 등급: {grade}; 평가 점수: {item.get('score')}; "
+                        f"근거: {item.get('evidence')}; 비교 기준: {item.get('basis')}; "
+                        "시나리오: 내부 데이터 평가; 데이터 출처: 내부 재무·시장 데이터; 관련 화면: KPI 분석"),
+        }
+        alert = _record_risk_candidate(db, company_id, candidate)
+        if alert:
+            created.append(alert)
+    return created
+
+
+def _detect_v5_erp_risks(db, company_id, trigger):
+    from fastapi import HTTPException
+    from .. import config
+    from ..models import CompanyAnalysisSettings, User
+    from .erp_demo_provider import VersionedDemoERPProvider
+    from .management_analysis import build_management_analysis
+
+    if config.IS_PROD or config.ERP_DEMO_VERSION != "v5" or not config.ERP_DEMO_ENABLED:
+        return []
+    settings = db.get(CompanyAnalysisSettings, company_id)
+    prefs = settings.data_preferences if settings and settings.data_preferences else {}
+    if (prefs.get("include_erp") is not True or prefs.get("allow_generated_data") is not True
+            or prefs.get("erp_source", "demo") != "demo"):
+        return []
+    bind = db.get_bind()
+    cache_key = (bind.url.drivername, bind.url.database, company_id, config.ERP_DEMO_VERSION)
+    now = monotonic()
+    if trigger == "schedule":
+        cached = _ERP_SCAN_CACHE.get(cache_key)
+        if cached is not None and now - cached < max(30, config.AUTO_ANALYSIS_INTERVAL_SEC):
+            return []
+    try:
+        provider = VersionedDemoERPProvider()
+        analysis_date = provider.manifest.get("analysis_as_of_date")
+        snapshot_date = provider.manifest.get("as_of_date")
+        if (not analysis_date or not snapshot_date
+                or not provider.supports_analysis_date(analysis_date)):
+            return []
+        user = (db.query(User).filter(User.company_id == company_id, User.is_active.is_(True))
+                .order_by(User.id).first())
+        if not user:
+            return []
+        summary = build_management_analysis(db, user, analysis_date,
+                                            include_external=False, refresh=False)
+        source = summary.get("erp_source") or {}
+        if (summary.get("as_of") != analysis_date or summary.get("erp_snapshot_as_of") != snapshot_date
+                or source.get("provider") != "demo_erp"
+                or source.get("version") != provider.manifest.get("version")
+                or source.get("generated_data") is not True or source.get("selected_source") != "demo"):
+            return []
+        created = []
+        for candidate in summary.get("detected_risks") or _management_risk_candidates(summary):
+            alert = _record_risk_candidate(db, company_id, candidate)
+            if alert:
+                created.append(alert)
+        if trigger == "schedule":
+            _ERP_SCAN_CACHE[cache_key] = now
+            if len(_ERP_SCAN_CACHE) > 128:
+                _ERP_SCAN_CACHE.pop(min(_ERP_SCAN_CACHE, key=_ERP_SCAN_CACHE.get), None)
+        return created
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError, HTTPException) as exc:
+        logger.warning("ERP risk evaluation skipped for company %s (%s)", company_id, type(exc).__name__)
+        return []
+
+
+
+
 def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[RiskAlert]:
     """임계값 기반 위험 감지. 새 알림과 알림(Notification)을 생성한다."""
     kpis = compute_kpis(db, company_id)
+    created = _detect_assessment_risks(db, company_id, kpis.get("month"))
+    created.extend(_detect_v5_erp_risks(db, company_id, trigger))
     if not kpis.get("has_data"):
-        return []
+        return created
     company = db.get(Company, company_id)
-    created = []
     period = str(kpis.get("month") or "latest")
 
     # 1) 환율 위험 — 외화 결제 비중을 감안해 등급 보정

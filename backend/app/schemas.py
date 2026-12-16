@@ -92,7 +92,7 @@ class CompanyAnalysisSettingsUpdate(BaseModel):
     ]] = None
     goals: dict[str, Optional[float]] = Field(default_factory=dict)
     risk_thresholds: dict[str, Optional[float]] = Field(default_factory=dict)
-    data_preferences: dict[str, bool] = Field(default_factory=dict)
+    data_preferences: dict[str, bool | str] = Field(default_factory=dict)
 
 
 class UserUpdate(BaseModel):

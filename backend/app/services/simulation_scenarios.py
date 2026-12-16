@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..models import Company, CompanyAnalysisSettings, FinancialMonthly
 from .analysis_context import _template_settings
-from .erp_demo_provider import VersionedDemoERPProvider
+from .erp_provider_factory import select_erp_provider
+from .external_erp_provider import ERPProviderError
 from .management_analysis import _records
 from .management_calculations import cash_forecast
 from .management_financial import _last_day, _origin
@@ -91,15 +92,28 @@ ScenarioInputs = Annotated[CashInputs | InventoryInputs | ExternalInputs, Field(
 
 
 def _erp_data(db, user, areas):
-    provider = VersionedDemoERPProvider()
-    provider.availability(db, user)
+    provider = select_erp_provider(db, user)
+    if provider is None:
+        raise HTTPException(403, "기업 설정에서 ERP 데이터 분석을 켜야 합니다.")
+    try:
+        provider.availability(db, user)
+    except ERPProviderError as exc:
+        raise HTTPException(403, "선택한 ERP 출처에 연결할 수 없습니다.") from exc
+    if provider.metadata.get("provider") != "demo_erp":
+        raise HTTPException(403, "현재 외부 ERP 데이터 범위로는 기존 시뮬레이션을 안전하게 계산할 수 없습니다.")
+    if "cash_flow" in areas and not provider.supports_analysis("cash_flow"):
+        raise HTTPException(422, "선택한 ERP 출처는 현금흐름 시뮬레이션에 필요한 완전한 데이터를 제공하지 않습니다.")
+    if "purchasing_inventory_bom" in areas and not provider.supports_analysis("inventory"):
+        raise HTTPException(422, "선택한 ERP 출처는 재고 시뮬레이션에 필요한 완전한 데이터를 제공하지 않습니다.")
     grouped = defaultdict(list)
     for area in areas:
         for row in _records(provider, db, user, area):
             grouped[row["dataset_id"]].append(row)
-    start = Date.fromisoformat(provider.manifest["as_of_date"])
-    return grouped, start, {"source": "ERP 시연 데이터", "version": provider.manifest["version"],
-                            "generated_data": True, "from": start.isoformat(),
+    meta = provider.metadata
+    start = Date.fromisoformat(meta["erp_snapshot_as_of"])
+    return grouped, start, {"source": "ERP", "provider": meta.get("provider"),
+                            "version": meta.get("version"), "snapshot_id": meta.get("snapshot_id"),
+                            "generated_data": meta.get("generated_data"), "from": start.isoformat(),
                             "to": (start + timedelta(days=91)).isoformat()}
 
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, fmtDate, fmtNum, fmtWon } from '../api'
+import { api, fmtAmount, fmtDate, fmtNum, fmtPair, fmtWon } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading } from '../components/ui'
 import DecisionLink from '../components/DecisionLink'
@@ -43,11 +43,7 @@ function wonInput(value, label) {
   }
   return amount
 }
-const displayMoney = value => {
-  const magnitude = Math.abs(value)
-  return magnitude >= 1e8 ? fmtNum(value / 1e8, 2) + '억원'
-    : magnitude >= 1e4 ? fmtNum(value / 1e4, 2) + '만원' : fmtNum(value, 2) + '원'
-}
+const displayMoney = fmtAmount
 
 function validateResult(data, kind) {
   const validKind = data && Object.hasOwn(tabs, data.kind) && (!kind || data.kind === kind)
@@ -207,6 +203,9 @@ export default function Simulation() {
   const strategy = resultData?.strategy || baseline?.strategy
   const dirty = !archived && activeResult && JSON.stringify(draft) !== lastDraft
   const returnPath = meetingId ? '/app/analysis?tab=room&meeting_id=' + encodeURIComponent(meetingId) : null
+  const attachedAlready = Boolean(resultData?.meeting_ids?.includes(Number(meetingId)))
+  const attachable = Boolean(returnPath && resultData?.id && !attachedAlready
+    && (resultData.strategy?.meeting_id == null || resultData.strategy.meeting_id === Number(meetingId)))
 
   function clearArchive() {
     setArchived(null)
@@ -289,11 +288,10 @@ export default function Simulation() {
       {resultData?.from && strategy.analysis_as_of && resultData.from !== strategy.analysis_as_of &&
         <p>기준일이 다릅니다. 전략 분석은 {strategy.analysis_as_of}, 두 시뮬레이션 전망은 {resultData.from} 데이터 기준입니다.</p>}
     </div>}
-    {(returnPath || resultData?.id) && <div className="risk-sim__actions">
-      {returnPath && <Link className="risk-sim__back" to={returnPath}>기존 회의로 돌아가기</Link>}
-      {returnPath && resultData?.id && resultData.strategy?.meeting_id === Number(meetingId) && <button type="button"
-        className="risk-sim__primary" disabled={!canSave || running || dirty} onClick={attachToMeeting}>결과 첨부 후 회의로 돌아가기</button>}
-      {resultData?.id && !dirty && <DecisionLink simulationId={resultData.id}/>}
+    {/* 실행·저장된 결과가 있으면 복귀 버튼은 하단 첨부 영역으로 이동한다(중복 링크 제거). */}
+    {(returnPath || resultData?.id) && <div className="risk-sim__actions risk-sim__actions--top">
+      {returnPath && !resultData?.id && <Link className="risk-sim__secondary" to={returnPath}>회의실로 돌아가기</Link>}
+      {resultData?.id && !dirty && !returnPath && <DecisionLink simulationId={resultData.id}/>}
     </div>}
     <nav className="risk-sim__tabs" aria-label="위험 시뮬레이션 분류">
       {Object.entries(tabs).map(([key, title]) => <button type="button" key={key} aria-pressed={kind === key && !archived}
@@ -305,7 +303,10 @@ export default function Simulation() {
       <Card className="risk-sim__panel">
         <form onSubmit={run}>
           <h2>시나리오 조건</h2>
-          {archived ? <p className="risk-sim__muted">저장 시점의 계산 결과를 보고 있습니다. 현재 화면에서 새 조건으로 계산할 수 있습니다.</p>
+          {archived ? <>
+            <p className="risk-sim__muted">저장 시점의 시나리오 조건입니다(읽기 전용). 새 조건은 분류를 다시 선택해 실행할 수 있습니다.</p>
+            <SavedConditions data={archived} />
+          </>
             : loading ? <Loading /> : baseline?.status === 'selection_required'
               ? <label className="risk-sim__field">검토할 원자재
                 <select value="" onChange={event => setMaterial(event.target.value)}>
@@ -333,9 +334,78 @@ export default function Simulation() {
         {dirty && <p className="risk-sim__notice" role="status">조건이 바뀌었습니다. 다시 실행하면 결과가 갱신됩니다.</p>}
         {resultData ? <Results data={resultData} compared={Boolean(activeResult || archived)} />
           : (loading || openingSaved) && <Card className="risk-sim__panel"><Loading /></Card>}
+        {returnPath && resultData?.id && <Card className="risk-sim__panel risk-sim__attach">
+          {attachedAlready ? <>
+            <h2>결과 확인 완료</h2>
+            <p className="risk-sim__muted">현재 회의에 첨부된 시뮬레이션입니다.</p>
+            <div className="risk-sim__actions">
+              <Link className="risk-sim__primary risk-sim__primary--link" to={returnPath}>회의실로 돌아가기</Link>
+            </div>
+          </> : <>
+            <h2>{attachable ? '시뮬레이션 완료' : '결과 확인 완료'}</h2>
+            <p className="risk-sim__muted">{attachable
+              ? '계산 결과를 현재 경영전략 회의에 첨부하여 AI와 추가 검토할 수 있습니다.'
+              : '이 결과는 다른 회의의 조건으로 계산되어 현재 회의에 첨부할 수 없습니다.'}</p>
+            {dirty && <p className="risk-sim__notice">입력 조건이 변경되었습니다. 다시 실행한 뒤 첨부하세요 — 이전 결과를 현재 조건의 결과로 첨부할 수 없습니다.</p>}
+            <div className="risk-sim__actions">
+              {attachable && <button type="button" className="risk-sim__primary"
+                disabled={!canSave || running || dirty} onClick={attachToMeeting}>결과 첨부 · 회의실로 돌아가기</button>}
+              <Link className="risk-sim__secondary" to={returnPath}>{attachable ? '첨부 없이 돌아가기' : '회의실로 돌아가기'}</Link>
+            </div>
+          </>}
+        </Card>}
       </section>
     </div>
   </section>
+}
+
+// 저장된 시뮬레이션의 입력 조건을 읽기 전용으로 표시한다 — 저장 데이터에 없는 값은 만들지 않는다.
+function SavedConditions({ data }) {
+  const inputs = data.inputs || {}
+  const options = data.options || {}
+  const find = (list, id) => (list || []).find(item => item.id === id)
+  const money = v => v == null ? null : displayMoney(v)
+  const rows = []
+  if (data.kind === 'cash') {
+    if (inputs.financing && (inputs.financing.amount != null || inputs.financing.date)) {
+      rows.push(['추가 자금 조달', [money(inputs.financing.amount),
+        inputs.financing.date && '확보 예정일 ' + inputs.financing.date].filter(Boolean).join(' · ')])
+    }
+    if (inputs.capex) {
+      const plan = find(options.capex_plan, inputs.capex.id)
+      const mode = { execute: '예정대로 집행', hold: '보류', move: '날짜 변경', split: '분할 지급' }[inputs.capex.mode] || inputs.capex.mode
+      const detail = inputs.capex.mode === 'move' && inputs.capex.date ? ' → ' + inputs.capex.date
+        : inputs.capex.mode === 'split' && inputs.capex.payments?.length
+          ? ' → ' + inputs.capex.payments.map(part => (part.date || '미정') + ' / ' + money(part.amount)).join(', ') : ''
+      rows.push(['설비투자', [plan ? [plan.reference || plan.id, money(plan.amount), plan.date].filter(Boolean).join(' · ') : inputs.capex.id,
+        mode + detail].filter(Boolean).join(' · ')])
+    }
+    rows.push(['수금 및 지급 일정', [inputs.collection && `매출채권 ${inputs.collection.id} → ${inputs.collection.date}`,
+      inputs.payment && `매입채무·지급 ${inputs.payment.id} → ${inputs.payment.date}`].filter(Boolean).join(' · ') || '변경 없음'])
+  } else if (data.kind === 'inventory') {
+    const material = find(options.materials, inputs.material_id)
+    if (inputs.material_id) rows.push(['원자재', material?.name || inputs.material_id])
+    if (inputs.scope) rows.push(['생산계획 범위', inputs.scope === 'confirmed' ? '확정 주문에 연결된 계획만' : '확정 및 전체 계획'])
+    if (inputs.receipt) {
+      const receipt = find(options.receipts, inputs.receipt.id)
+      rows.push(['기존 발주분 조정', [receipt?.reference || receipt?.id || inputs.receipt.id,
+        (inputs.receipt.parts || []).map(part => (part.date || '미정') + ' / ' + fmtNum(part.quantity) + ' ' + (data.unit || '')).join(', ')]
+        .filter(Boolean).join(' · ')])
+    }
+    if (inputs.purchase) rows.push(['추가 구매', fmtNum(inputs.purchase.quantity) + ' ' + (data.unit || '')
+      + (inputs.purchase.date ? ' · 입고 ' + inputs.purchase.date : '')])
+  } else {
+    if (inputs.months) rows.push(['적용 기간', inputs.months + '개월'])
+    for (const [key, label, unit] of shocks) {
+      if (Number(inputs[key])) rows.push([label, inputs[key] + unit])
+    }
+    for (const [key, label] of bases) {
+      if (inputs[key] != null && inputs[key] !== '') rows.push([label + ' · 변경 가정', money(inputs[key])])
+    }
+  }
+  return rows.length ? <dl className="risk-sim__conditions">
+    {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+  </dl> : <p className="risk-sim__muted">저장된 입력 조건이 없습니다.</p>
 }
 
 function Input({ label, value, onChange, hint, ...props }) {
@@ -506,21 +576,28 @@ function formatMetric(value, key, unit, threshold) {
   return unit === 'KRW' ? displayMoney(value) : fmtNum(value, 2) + ' ' + unit
 }
 
+// 지표 의미를 반영한 개선/악화 판정 — 숫자 증가를 개선으로 보지 않는다.
+// tone: improve(정상색) / worse(위험색) / same(중립)
 function metricDelta(data, key, format) {
   const before = data.baseline[key], after = data.changed[key]
   if (key === 'first_shortage' || key === 'first_below_threshold') {
-    if (before && !after) return '기간 내 해소'
-    if (!before && after) return '새로 발생'
+    if (before && !after) return { text: '기간 내 해소', tone: 'improve' }
+    if (!before && after) return { text: '새로 발생', tone: 'worse' }
     if (before && after) {
       const days = Math.round((Date.parse(after) - Date.parse(before)) / 86400000)
-      return days ? Math.abs(days) + (days > 0 ? '일 늦어짐' : '일 앞당겨짐') : ''
+      return days ? { text: Math.abs(days) + (days > 0 ? '일 늦어짐' : '일 앞당겨짐'), tone: days > 0 ? 'worse' : 'improve' }
+        : { text: '', tone: 'same' }
     }
   }
-  if (key === 'below_safety' && before !== after) return after ? '미달 발생' : '미달 해소'
+  if (key === 'below_safety' && before !== after) {
+    return after ? { text: '미달 발생', tone: 'worse' } : { text: '미달 해소', tone: 'improve' }
+  }
   const delta = data.deltas[key]
-  if (delta == null || delta === 0) return ''
+  if (delta == null || delta === 0) return { text: '', tone: 'same' }
+  // 비용·부족량 지표는 감소가 개선이다.
   const improve = ['required_liquidity', 'maximum_shortage'].includes(key) ? delta < 0 : delta > 0
-  return (improve ? '개선 ' : '악화 ') + format(Math.abs(delta))
+  if (key === 'required_liquidity' && before > 0 && after === 0) return { text: '추가 필요액 해소', tone: 'improve' }
+  return { text: (improve ? '개선 ' : '악화 ') + format(Math.abs(delta)), tone: improve ? 'improve' : 'worse' }
 }
 
 function Results({ data, compared }) {
@@ -550,11 +627,19 @@ function Results({ data, compared }) {
       </div>
       {risk && <p className="risk-sim__notice">{risk}</p>}
       <div className="risk-sim__kpis">
-        {metrics.slice(0, 4).map(([key, label]) => <div key={key} data-risk={(key === 'minimum' && data.changed[key] < 0) || key === 'required_liquidity' && data.changed[key] > 0}>
-          <span>{label}</span><strong>{format(data.changed[key], key)}</strong>
-          {compared && <small>기준 {format(data.baseline[key], key)}
-            {metricDelta(data, key, amountLabel) && ' · ' + metricDelta(data, key, amountLabel)}</small>}
-        </div>)}
+        {metrics.slice(0, 4).map(([key, label]) => {
+          // 변경 전후는 같은 단위로 비교한다(예: -0.72억원 → 10.28억원).
+          const pair = money && typeof data.baseline[key] === 'number' && typeof data.changed[key] === 'number'
+            ? fmtPair(data.baseline[key], data.changed[key]) : null
+          const delta = metricDelta(data, key, pair ? pair.fmt : amountLabel)
+          return <div key={key} data-risk={(key === 'minimum' && data.changed[key] < 0) || key === 'required_liquidity' && data.changed[key] > 0}>
+            <span>{label}</span>
+            {compared
+              ? <><strong>{pair ? pair.text : format(data.baseline[key], key) + ' → ' + format(data.changed[key], key)}</strong>
+                <small data-tone={delta.tone}>{delta.text || '변동 없음'}</small></>
+              : <strong>{format(data.changed[key], key)}</strong>}
+          </div>
+        })}
       </div>
     </Card>
     <Card className="risk-sim__panel">
@@ -587,8 +672,11 @@ function Results({ data, compared }) {
       </tr></thead><tbody>
         {metrics.map(([key, label]) => {
           const delta = data.deltas[key]
-          return <tr key={key}><th scope="row">{label}</th><td>{format(data.baseline[key], key)}</td>
-            {compared && <><td>{format(data.changed[key], key)}</td><td>{delta != null ? (delta > 0 ? '+' : '') + format(delta, key) : '—'}</td></>}
+          const pair = money && typeof data.baseline[key] === 'number' && typeof data.changed[key] === 'number'
+            ? fmtPair(data.baseline[key], data.changed[key]) : null
+          const cell = value => pair ? pair.fmt(value) : format(value, key)
+          return <tr key={key}><th scope="row">{label}</th><td>{cell(data.baseline[key])}</td>
+            {compared && <><td>{cell(data.changed[key])}</td><td>{delta != null ? (delta > 0 ? '+' : '') + cell(delta) : '—'}</td></>}
           </tr>
         })}
       </tbody></table></div>

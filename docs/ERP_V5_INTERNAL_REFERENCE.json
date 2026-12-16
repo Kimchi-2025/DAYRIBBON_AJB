@@ -1,0 +1,366 @@
+{
+  "company_id": 1,
+  "company_name": "(데모) 한빛세미텍",
+  "financial_record_id": 23,
+  "minimum_operating_cash_krw": 1000000000.0,
+  "monthly_financial_actuals": [
+    {
+      "month": "2026-06",
+      "revenue_krw": 9255509225,
+      "operating_profit_krw": 907115620,
+      "raw_material_cost_krw": 5518955224,
+      "labor_cost_krw": 1245100405,
+      "other_cost_krw": 1584337975,
+      "export_amount_krw": 5395644888,
+      "import_amount_krw": 3473877902,
+      "fx_avg_rate_reference": 1374.7
+    },
+    {
+      "month": "2026-07",
+      "revenue_krw": 9368942086,
+      "operating_profit_krw": 775335091,
+      "raw_material_cost_krw": 5157886899,
+      "labor_cost_krw": 1075187386,
+      "other_cost_krw": 2360532710,
+      "export_amount_krw": 5831158751,
+      "import_amount_krw": 3184005002,
+      "fx_avg_rate_reference": 1390.5
+    },
+    {
+      "month": "2026-08",
+      "revenue_krw": 9325237007,
+      "operating_profit_krw": 968464910,
+      "raw_material_cost_krw": 5267574590,
+      "labor_cost_krw": 1263716298,
+      "other_cost_krw": 1825481208,
+      "export_amount_krw": 5722731325,
+      "import_amount_krw": 3242255114,
+      "fx_avg_rate_reference": 1386.6
+    },
+    {
+      "month": "2026-09",
+      "revenue_krw": 9265125648,
+      "operating_profit_krw": 849034731,
+      "raw_material_cost_krw": 5445034050,
+      "labor_cost_krw": 1271159741,
+      "other_cost_krw": 1699897125,
+      "export_amount_krw": 5845480051,
+      "import_amount_krw": 3077681037,
+      "fx_avg_rate_reference": 1389.1
+    },
+    {
+      "month": "2026-10",
+      "revenue_krw": 9540793153,
+      "operating_profit_krw": 1059409273,
+      "raw_material_cost_krw": 5424976599,
+      "labor_cost_krw": 1258969702,
+      "other_cost_krw": 1797437579,
+      "export_amount_krw": 6208057836,
+      "import_amount_krw": 2999461785,
+      "fx_avg_rate_reference": 1400.1
+    },
+    {
+      "month": "2026-11",
+      "revenue_krw": 9991019699,
+      "operating_profit_krw": 599458797,
+      "raw_material_cost_krw": 5727330129,
+      "labor_cost_krw": 1380060348,
+      "other_cost_krw": 2284170425,
+      "export_amount_krw": 6251579538,
+      "import_amount_krw": 3365496146,
+      "fx_avg_rate_reference": 1420.0
+    }
+  ],
+  "product_monthly_actuals": [
+    {
+      "month": "2026-06",
+      "product_id": "P02",
+      "revenue_krw": 3266411354,
+      "cost_krw": 2952106377
+    },
+    {
+      "month": "2026-06",
+      "product_id": "P03",
+      "revenue_krw": 1810650781,
+      "cost_krw": 1526831492
+    },
+    {
+      "month": "2026-06",
+      "product_id": "P01",
+      "revenue_krw": 4300219913,
+      "cost_krw": 3684187129
+    },
+    {
+      "month": "2026-07",
+      "product_id": "P02",
+      "revenue_krw": 3434176903,
+      "cost_krw": 3099505980
+    },
+    {
+      "month": "2026-07",
+      "product_id": "P03",
+      "revenue_krw": 1824302855,
+      "cost_krw": 1536960648
+    },
+    {
+      "month": "2026-07",
+      "product_id": "P01",
+      "revenue_krw": 3825715481,
+      "cost_krw": 3281502480
+    },
+    {
+      "month": "2026-08",
+      "product_id": "P02",
+      "revenue_krw": 3011545868,
+      "cost_krw": 2767905996
+    },
+    {
+      "month": "2026-08",
+      "product_id": "P03",
+      "revenue_krw": 1764308617,
+      "cost_krw": 1475965767
+    },
+    {
+      "month": "2026-08",
+      "product_id": "P01",
+      "revenue_krw": 4087722708,
+      "cost_krw": 3543265625
+    },
+    {
+      "month": "2026-09",
+      "product_id": "P02",
+      "revenue_krw": 3628023290,
+      "cost_krw": 3285326358
+    },
+    {
+      "month": "2026-09",
+      "product_id": "P03",
+      "revenue_krw": 1984698985,
+      "cost_krw": 1681700158
+    },
+    {
+      "month": "2026-09",
+      "product_id": "P01",
+      "revenue_krw": 4053618029,
+      "cost_krw": 3472555620
+    },
+    {
+      "month": "2026-10",
+      "product_id": "P02",
+      "revenue_krw": 3094808312,
+      "cost_krw": 2830813497
+    },
+    {
+      "month": "2026-10",
+      "product_id": "P03",
+      "revenue_krw": 1976586424,
+      "cost_krw": 1670031058
+    },
+    {
+      "month": "2026-10",
+      "product_id": "P01",
+      "revenue_krw": 4448850605,
+      "cost_krw": 3846814540
+    },
+    {
+      "month": "2026-11",
+      "product_id": "P02",
+      "revenue_krw": 3192692599,
+      "cost_krw": 2896475179
+    },
+    {
+      "month": "2026-11",
+      "product_id": "P03",
+      "revenue_krw": 1767093367,
+      "cost_krw": 1489222099
+    },
+    {
+      "month": "2026-11",
+      "product_id": "P01",
+      "revenue_krw": 4478559514,
+      "cost_krw": 3831294161
+    }
+  ],
+  "customer_monthly_actuals": [
+    {
+      "month": "2026-06",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 1050466847
+    },
+    {
+      "month": "2026-06",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 2977655695
+    },
+    {
+      "month": "2026-06",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 2097149402
+    },
+    {
+      "month": "2026-06",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1651212599
+    },
+    {
+      "month": "2026-06",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1328944514
+    },
+    {
+      "month": "2026-07",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 967754387
+    },
+    {
+      "month": "2026-07",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 2946984206
+    },
+    {
+      "month": "2026-07",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 2213673808
+    },
+    {
+      "month": "2026-07",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1831229029
+    },
+    {
+      "month": "2026-07",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1364224598
+    },
+    {
+      "month": "2026-08",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 984263290
+    },
+    {
+      "month": "2026-08",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 3191278949
+    },
+    {
+      "month": "2026-08",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 1968129610
+    },
+    {
+      "month": "2026-08",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1803725015
+    },
+    {
+      "month": "2026-08",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1496170975
+    },
+    {
+      "month": "2026-09",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 991458294
+    },
+    {
+      "month": "2026-09",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 3411921846
+    },
+    {
+      "month": "2026-09",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 2142248850
+    },
+    {
+      "month": "2026-09",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1652164217
+    },
+    {
+      "month": "2026-09",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1322288777
+    },
+    {
+      "month": "2026-10",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 1095288796
+    },
+    {
+      "month": "2026-10",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 3205852737
+    },
+    {
+      "month": "2026-10",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 1878650877
+    },
+    {
+      "month": "2026-10",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1649251039
+    },
+    {
+      "month": "2026-10",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1504308813
+    },
+    {
+      "month": "2026-11",
+      "customer_id": "C05",
+      "country_code": "KR",
+      "revenue_krw": 1041848115
+    },
+    {
+      "month": "2026-11",
+      "customer_id": "C01",
+      "country_code": "KR",
+      "revenue_krw": 3263228806
+    },
+    {
+      "month": "2026-11",
+      "customer_id": "C02",
+      "country_code": "KR",
+      "revenue_krw": 2106219335
+    },
+    {
+      "month": "2026-11",
+      "customer_id": "C03",
+      "country_code": "VN",
+      "revenue_krw": 1644908598
+    },
+    {
+      "month": "2026-11",
+      "customer_id": "C04",
+      "country_code": "DE",
+      "revenue_krw": 1441710316
+    }
+  ]
+}

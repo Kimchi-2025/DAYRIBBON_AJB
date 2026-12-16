@@ -262,3 +262,90 @@ main:has(.strategy-room) { display: flex; min-height: 0; flex-direction: column;
 @media (max-width: 540px) {
   .strategy-room__topics { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 의사결정 안건 초안 검토 패널 — 제목·버튼은 고정하고 본문만 세로 스크롤한다. */
+/* 안건이 열리면 대화 영역 대신 채팅 높이 전체를 차지한다(basis 0 — 내용 크기와 무관하게 남은 공간을 채움). */
+.strategy-room__chat > .strategy-room__agenda { flex: 1 1 0; min-height: 0; }
+.strategy-room__agenda {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: 0 1rem .75rem;
+  padding: 1rem 1rem .85rem;
+  border: 1px solid var(--room-border);
+  border-radius: .75rem;
+  background: #f8fafc;
+}
+.strategy-room__agenda-head, .strategy-room__agenda-actions,
+.strategy-room__agenda-stale, .strategy-room__agenda-done { flex: none; }
+.strategy-room__agenda-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: .2rem;
+}
+.strategy-room__agenda-state {
+  align-self: center;
+  padding: .2rem .6rem;
+  border-radius: 999px;
+  background: #e9eef5;
+  color: var(--room-muted);
+  font-size: .72rem;
+  font-weight: 650;
+}
+.strategy-room__agenda-done {
+  margin: 0 0 .6rem;
+  padding: .5rem .65rem;
+  border: 1px solid #bfe3cf;
+  border-radius: .5rem;
+  background: #eef8f2;
+  color: #126142;
+  font-size: .78rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .5rem;
+  align-items: center;
+}
+.strategy-room__agenda-more { margin-top: .2rem; }
+.strategy-room__agenda-more summary { cursor: pointer; color: var(--room-blue); font-size: .8rem; font-weight: 650; }
+.strategy-room__agenda-more[open] { display: grid; gap: .55rem; margin-top: .55rem; }
+/* 변경 전후 카드의 개선/악화 색상 — 결과 카드와 동일 기준. */
+.strategy-room__simulations [data-tone="improve"] { color: #126142; font-weight: 650; }
+.strategy-room__simulations [data-tone="worse"] { color: #a33a32; font-weight: 650; }
+.strategy-room__agenda-head h3 { margin: 0; font-size: .95rem; }
+.strategy-room__agenda-head p { margin: .25rem 0 .75rem; color: var(--room-muted); font-size: .78rem; }
+.strategy-room__agenda-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: .6rem .9rem;
+}
+.strategy-room__field { display: flex; flex-direction: column; gap: .25rem; font-size: .78rem; color: var(--room-muted); }
+.strategy-room__field input, .strategy-room__field textarea {
+  padding: .45rem .55rem;
+  border: 1px solid var(--room-border);
+  border-radius: .5rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: .83rem;
+}
+.strategy-room__agenda-basis { margin: .6rem 0 0; font-size: .78rem; color: var(--room-muted); }
+.strategy-room__agenda-refs { margin: .25rem 0 0; font-size: .72rem; color: var(--room-muted); }
+.strategy-room__agenda-actions { display: flex; gap: .6rem; margin-top: .8rem; align-items: center; flex-wrap: wrap; }
+/* .strategy-room__primary는 기본 width:100%(새 회의 버튼용) — 액션 바에서는 내용 폭으로 오른쪽 정렬. */
+.strategy-room__agenda-actions .strategy-room__primary { width: auto; margin-left: auto; padding: .5rem .9rem; }
+/* 안건 읽기 모드 — 작은 입력란이 아닌 문서 형태로 표시한다. */
+.strategy-room__agenda-doc { display: grid; gap: .55rem; }
+.strategy-room__agenda-title { margin: 0; font-size: 1rem; font-weight: 750; color: #17243b; }
+.strategy-room__agenda-section h4 { margin: 0 0 .2rem; font-size: .78rem; font-weight: 700; color: var(--room-muted); }
+.strategy-room__agenda-section p { margin: 0; font-size: .85rem; line-height: 1.55; white-space: pre-wrap; }
+.strategy-room__agenda-section ul { margin: 0; padding-left: 1.1rem; font-size: .85rem; line-height: 1.55; }
+.strategy-room__agenda-stale {
+  margin: 0 0 .6rem; padding: .5rem .65rem;
+  border: 1px solid #f5d08f; border-radius: .5rem;
+  background: #fef8ea; color: #805913; font-size: .78rem;
+  display: flex; flex-wrap: wrap; gap: .35rem .6rem; align-items: center;
+}
+.strategy-room__agenda-discard { color: #a33a32; }
+.strategy-room__agenda-discard:hover { text-decoration: underline; }

@@ -1,6 +1,7 @@
 from datetime import date
 from hashlib import sha256
 import json
+from pathlib import Path
 import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ValidationError
@@ -8,13 +9,16 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user, require_write
-from ..models import AnalysisResult, Membership, User
+from ..models import AnalysisResult, CompanyAnalysisSettings, Membership, User
 from ..services.analysis_context import build_analysis_context
-from ..services.ai_analysis_context import build_ai_analysis_context
+from ..services.ai_analysis_context import adopted_decisions, build_ai_analysis_context
 from ..services.external_environment_analysis import build_external_environment_view
 from ..services.finance_market_provider import FinanceMarketProvider
 from ..services.management_analysis import build_management_analysis
-from ..services.executive_analysis import run_executive_analysis
+from ..services.executive_analysis import analysis_display_ids, run_executive_analysis
+from ..services.erp_provider_factory import select_erp_provider
+from ..services.report_editor import _build_registries
+from ..services.response_priority import assess_response_priority, tables_from_management_summary
 
 router = APIRouter(prefix="/api/management-analysis", tags=["management analysis"])
 
@@ -24,7 +28,18 @@ def summary(as_of: date | None = None, include_external: bool = True, refresh: b
     if not user.company_id:
         raise HTTPException(400, "활성 기업이 없습니다.")
     try:
-        return build_management_analysis(db, user, as_of.isoformat() if as_of else None, include_external, refresh)
+        result = build_management_analysis(db, user, as_of.isoformat() if as_of else None, include_external, refresh)
+        # 라이브 데이터로 동일 규칙의 대응 긴급도 파생 — KPI 분석 화면의 공통 상태 표시용.
+        try:
+            saved = db.get(CompanyAnalysisSettings, user.company_id)
+            result["response_priority"] = assess_response_priority(
+                tables_from_management_summary(result),
+                saved.goals if saved else None,
+                saved.risk_thresholds if saved else None,
+                {}, result.get("as_of"))
+        except Exception:
+            result["response_priority"] = None
+        return result
     except FileNotFoundError as exc:
         raise HTTPException(503, "ERP 시연 데이터가 없습니다.") from exc
     except ValueError as exc:
@@ -49,7 +64,8 @@ def ai_context(as_of: date | None = None, refresh: bool = False,
             include_external_details=False, include_market_assets=False,
             include_trade_catalog=True,
         )
-        return build_ai_analysis_context(company_context, summary_result, finance_available=include_external)
+        return build_ai_analysis_context(company_context, summary_result, finance_available=include_external,
+                                         management_decisions=adopted_decisions(db, user.company_id))
     except FileNotFoundError as exc:
         raise HTTPException(503, "ERP 시연 데이터가 없습니다.") from exc
     except ValueError as exc:
@@ -79,7 +95,51 @@ def get_ai_analysis(as_of: date | None = None, analysis_result_id: int | None = 
                    and (item.details or {}).get("report_schema_version")), None)
     if not record:
         raise HTTPException(404, "해당 기준일의 AI 종합 경영 분석 결과가 없습니다.")
-    return _executive_record(record)
+    out = _executive_record(record)
+    # 프론트가 기준일을 고를 때 사용할 Provider 권장 분석일을 함께 전달한다(읽기 전용).
+    try:
+        provider = select_erp_provider(db, user)
+        meta = provider.metadata if provider else {}
+    except Exception:
+        meta = {}
+    out["recommended_analysis_as_of"] = meta.get("analysis_as_of_date") or meta.get("erp_snapshot_as_of")
+    # 불변 Context 스냅샷에서 registry를 결정론적으로 복원한다 — 화면의 그래프·근거는
+    # 저장 당시 데이터로만 그려지고 최신 관리 분석 API로 대체되지 않는다.
+    snap_rel = (record.details or {}).get("context_snapshot")
+    snapshot = None
+    if snap_rel:
+        snap_path = (Path(__file__).resolve().parents[2] / str(snap_rel)).resolve()
+        allowed = (Path(__file__).resolve().parents[2] / "data" / "executive_analysis_contexts").resolve()
+        if snap_path.is_relative_to(allowed) and snap_path.is_file():
+            snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
+    if isinstance(snapshot, dict):
+        evidence_registry, _quantitative, kpis, charts, tables, finance_sources = _build_registries(
+            snapshot, record.details["analysis"], record.id)
+        out["chart_registry"] = charts
+        out["table_registry"] = tables
+        out["evidence_registry"] = evidence_registry
+        out["finance_source_registry"] = finance_sources
+        out["kpi_registry"] = {"items": kpis}
+        out["data_limitations"] = list(snapshot.get("limitations") or [])
+        out["snapshot_as_of"] = snapshot.get("as_of")
+        out["erp_source"] = out.get("erp_source") or snapshot.get("erp_source")
+        # 그래프 기준선(목표·위험 임계값)도 분석 당시 설정값을 사용한다 — 최신 설정으로 대체하지 않음.
+        out["goals"] = snapshot.get("goals")
+        out["risk_thresholds"] = snapshot.get("risk_thresholds")
+        # 저장 스냅샷에서 결정론적으로 파생한 대응 긴급도·우선순위(표시 전용 — 원본 분석 불변).
+        try:
+            out["response_priority"] = assess_response_priority(
+                {t["name"]: t.get("data") for t in tables}, out["goals"], out["risk_thresholds"],
+                record.details["analysis"], record.basis_date)
+        except Exception:
+            out["response_priority"] = None
+    # 사용자 표시용 ID — KST 날짜 + 동일 날짜 생성 순번(내부 id는 그대로 유지).
+    ids = analysis_display_ids(
+        db.query(AnalysisResult.id, AnalysisResult.created_at)
+          .filter_by(company_id=user.company_id, analysis_type="strategy")
+          .order_by(AnalysisResult.created_at, AnalysisResult.id).all())
+    out["display_id"] = ids.get(record.id)
+    return out
 
 
 @router.post("/ai-analysis")
@@ -100,7 +160,15 @@ def create_ai_analysis(as_of: date, reanalyze: bool = False,
             include_external_details=False, include_market_assets=False,
             include_trade_catalog=True,
         )
-        context = build_ai_analysis_context(company_context, summary_result)
+        erp_src = summary_result.get("erp_source") or {}
+        if (erp_src.get("provider") == "demo_erp" and erp_src.get("generated_data") is True
+                and erp_src.get("analysis_date_supported") is False):
+            raise HTTPException(400,
+                f"선택한 기준일에는 ERP 시연 데이터를 분석할 수 없습니다. "
+                f"ERP 스냅샷 기준일 {erp_src.get('erp_snapshot_as_of')} — "
+                f"유효한 분석 기준일: {erp_src.get('recommended_analysis_as_of') or '스냅샷 기준일'}")
+        context = build_ai_analysis_context(company_context, summary_result,
+                                            management_decisions=adopted_decisions(db, user.company_id))
         context_ms = round((time.perf_counter() - context_started) * 1000)
         result = run_executive_analysis(db, user.company_id, context, reanalyze, user=user)
         return {"reused": result["reused"], "result_id": result["record"].id,
@@ -109,6 +177,8 @@ def create_ai_analysis(as_of: date, reanalyze: bool = False,
                 "input_bytes": result["input_bytes"], "usage": result["tokens"],
                 "response_ms": result.get("response_ms"),
                 "context_ms": context_ms, "context_id": context["context_id"]}
+    except HTTPException:
+        raise
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except RuntimeError as exc:

@@ -1,0 +1,191 @@
+[
+  {
+    "period": "2026-06",
+    "product_id": "P01",
+    "opening_qty": 380,
+    "good_production_qty": 10399,
+    "shipments_qty": 10439,
+    "ending_qty": 340,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-06",
+    "product_id": "P02",
+    "opening_qty": 420,
+    "good_production_qty": 11267,
+    "shipments_qty": 11327,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-06",
+    "product_id": "P03",
+    "opening_qty": 300,
+    "good_production_qty": 8392,
+    "shipments_qty": 8372,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-07",
+    "product_id": "P01",
+    "opening_qty": 340,
+    "good_production_qty": 9425,
+    "shipments_qty": 9425,
+    "ending_qty": 340,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-07",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 12085,
+    "shipments_qty": 12085,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-07",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 8559,
+    "shipments_qty": 8559,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-08",
+    "product_id": "P01",
+    "opening_qty": 340,
+    "good_production_qty": 2400,
+    "shipments_qty": 0,
+    "ending_qty": 2740,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-08",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 10657,
+    "shipments_qty": 10657,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-08",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 8863,
+    "shipments_qty": 8863,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-09",
+    "product_id": "P01",
+    "opening_qty": 2740,
+    "good_production_qty": 5813,
+    "shipments_qty": 8493,
+    "ending_qty": 60,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-09",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 0,
+    "shipments_qty": 0,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-09",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 9122,
+    "shipments_qty": 9122,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-10",
+    "product_id": "P01",
+    "opening_qty": 60,
+    "good_production_qty": 19378,
+    "shipments_qty": 19098,
+    "ending_qty": 340,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-10",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 21488,
+    "shipments_qty": 21488,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-10",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 8951,
+    "shipments_qty": 8951,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-11",
+    "product_id": "P01",
+    "opening_qty": 340,
+    "good_production_qty": 11042,
+    "shipments_qty": 11042,
+    "ending_qty": 340,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-11",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 11245,
+    "shipments_qty": 11245,
+    "ending_qty": 360,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-11",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 8298,
+    "shipments_qty": 8298,
+    "ending_qty": 320,
+    "scenario_status": "completed_month"
+  },
+  {
+    "period": "2026-12-01/17",
+    "product_id": "P01",
+    "opening_qty": 340,
+    "good_production_qty": 1009,
+    "shipments_qty": 1179,
+    "ending_qty": 170,
+    "scenario_status": "partial_mtd"
+  },
+  {
+    "period": "2026-12-01/17",
+    "product_id": "P02",
+    "opening_qty": 360,
+    "good_production_qty": 1629,
+    "shipments_qty": 1809,
+    "ending_qty": 180,
+    "scenario_status": "partial_mtd"
+  },
+  {
+    "period": "2026-12-01/17",
+    "product_id": "P03",
+    "opening_qty": 320,
+    "good_production_qty": 1317,
+    "shipments_qty": 1477,
+    "ending_qty": 160,
+    "scenario_status": "partial_mtd"
+  }
+]

@@ -3,7 +3,7 @@ def test_financial_dates_and_erp_snapshot_policy(client, owner_headers):
         'data_preferences': {'include_internal': True, 'include_erp': True, 'allow_generated_data': True}})
     assert response.status_code == 200
     results = []
-    for day in ('2026-12-02', '2026-12-03'):
+    for day in ('2026-12-17', '2026-12-19'):
         response = client.get(f'/api/management-analysis/summary?include_external=false&refresh=true&as_of={day}', headers=owner_headers)
         assert response.status_code == 200
         result = response.json()

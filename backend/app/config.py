@@ -53,6 +53,14 @@ SEED_DEMO = os.getenv("SEED_DEMO", _seed_default) == "1" and not IS_PROD
 # 데모 전용 라우터 노출 여부. 실서비스에서는 반드시 0 (실데이터 오염 방지)
 DEMO_EVENTS_ENABLED = os.getenv("DEMO_EVENTS_ENABLED", _seed_default) == "1" and not IS_PROD
 
+# ERP v4 시연용 생성 데이터는 별도 운영 opt-in을 사용하며 로컬 기본 동작은 유지한다.
+ERP_DEMO_ENABLED = os.getenv("ERP_DEMO_ENABLED", _seed_default) == "1"
+ERP_DEMO_VERSION = os.getenv("ERP_DEMO_VERSION", "v4").strip().lower()
+ERP_API_BASE_URL = os.getenv("ERP_API_BASE_URL", "").strip().rstrip("/")
+ERP_API_TOKEN = os.getenv("ERP_API_TOKEN", "")
+ERP_COMPANY_ID_MAP = os.getenv("ERP_COMPANY_ID_MAP", "{}")
+ERP_API_TIMEOUT_SEC = float(os.getenv("ERP_API_TIMEOUT_SEC", "10"))
+
 # --- LLM 분석 모듈 (미연결 시 규칙 기반 엔진으로 폴백) ---
 # 지원: 호환 OpenAI API 엔드포인트 (예: Ollama, OpenRouter, vLLM)
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")

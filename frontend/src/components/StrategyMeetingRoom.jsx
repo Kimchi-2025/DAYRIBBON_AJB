@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { api, fmtDate, fmtNum, fmtWon } from '../api'
+import { api, fmtAmount, fmtDate, fmtNum, fmtPair } from '../api'
+import { useAuth } from '../auth'
+import { clearDraft, decisionDraftFrom, loadDraft, saveDraft } from '../agendaDraft'
 import { Card, ErrorBox, Loading } from './ui'
-import DecisionLink from './DecisionLink'
 import './StrategyMeetingRoom.css'
 
 const BASE = '/api/strategy-meetings'
@@ -132,16 +133,19 @@ function Answer({ content, evidence }) {
   </>
 }
 
-function AttachedSimulation({ item, selected, onSelect }) {
+function AttachedSimulation({ item, meetingId, selected, onSelect }) {
   const [title, key, label] = ({
     cash: ['자금 및 투자', 'minimum', '최저 현금'],
     inventory: ['재고 및 공급망', 'maximum_shortage', '최대 부족량'],
     external: ['외부환경 위험', 'net', '순 손익 영향'],
   })[item.kind] || ['위험 시뮬레이션', 'net', '영향']
-  const format = v => v == null ? '자료 없음' : item.unit === 'KRW' ? fmtWon(v) : fmtNum(v, 2) + ' ' + (item.unit || '')
+  const format = v => v == null ? '자료 없음' : item.unit === 'KRW' ? fmtAmount(v) : fmtNum(v, 2) + ' ' + (item.unit || '')
   const delta = item.deltas?.[key]
   const improved = key === 'maximum_shortage' ? delta < 0 : delta > 0
   const changed = item.changed || {}
+  // 변경 전후는 같은 단위·정밀도로 비교한다(결과 카드와 동일 포맷).
+  const pair = item.unit === 'KRW' && typeof item.baseline?.[key] === 'number' && typeof changed[key] === 'number'
+    ? fmtPair(item.baseline[key], changed[key]) : null
   const risk = item.kind === 'inventory' && typeof changed.below_safety === 'boolean'
     ? changed.below_safety ? '안전재고 미달 전망' : '안전재고 기준 충족'
     : item.kind === 'cash' && changed.required_liquidity > 0
@@ -164,11 +168,12 @@ function AttachedSimulation({ item, selected, onSelect }) {
         {' · '}{item.generated_data === true ? '시연 데이터 포함' : item.generated_data === false ? '시연 데이터 미포함' : '시연 여부 미확인'}</p>
       {!item.attached_at && <p>첨부 시각 미기록</p>}
       {changes.length > 0 && <p>{changes.join(' / ')}</p>}
-      <p>{label} · 기준 {format(item.baseline?.[key])} → 변경 {format(changed[key])}
-        {delta != null && (' · ' + (delta === 0 ? '변동 없음'
-          : (improved ? '개선 ' : '악화 ') + format(Math.abs(delta))))}</p>
+      <p>{label} · {pair ? pair.text : '기준 ' + format(item.baseline?.[key]) + ' → 변경 ' + format(changed[key])}
+        {delta != null && (delta === 0 ? ' · 변동 없음'
+          : <> · <span data-tone={improved ? 'improve' : 'worse'}>{(improved ? '개선 ' : '악화 ') + (pair ? pair.fmt : format)(Math.abs(delta))}</span></>)}</p>
       {risk && <p><strong>{risk}</strong>{changed.first_shortage ? ' · 최초 부족 ' + changed.first_shortage : ''}</p>}
-      <Link className="strategy-room__text-button" to={'/app/simulation?simulation_id=' + item.simulation_id}>상세 결과 보기</Link>
+      <Link className="strategy-room__text-button" to={'/app/simulation?simulation_id=' + item.simulation_id
+        + (meetingId ? '&meeting_id=' + meetingId : '')}>상세 결과 보기</Link>
       {onSelect && <button type="button" className="strategy-room__text-button ml-3" aria-pressed={selected}
         onClick={onSelect}>{selected ? '질문 참조 해제' : '다음 질문에 참조'}</button>}
     </article>
@@ -203,7 +208,107 @@ function savedScroll(id, position) {
   } catch { /* 저장소를 사용할 수 없어도 대화는 표시한다. */ }
 }
 
+// 메뉴 이동·시뮬레이션 상세 조회 후 돌아와도 회의 선택·작성 중 질문을 복원한다(세션 범위).
+const lastMeetingKey = scope => 'strategy-room:last-meeting:' + scope
+const questionKey = (scope, meeting) => 'strategy-room:question:' + scope + ':' + (meeting || 'new')
+function sessionGet(key) { try { return sessionStorage.getItem(key) } catch { return null } }
+function sessionSet(key, value) {
+  try { value == null ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, value) } catch { /* 무시 */ }
+}
+
+/* 회의 대화 → AI 구조화 의사결정 안건 검토 패널.
+   기본은 읽기 문서 모드 — '안건 수정'에서만 편집한다.
+   안건 초안은 CEO가 수정 후 기존 의사결정 등록 경로로 확정한다 — 자동 채택하지 않는다. */
+function AgendaDraftPanel({ draft, links, stale, editing, busy, registered, decisionId, displayAnalysisId,
+                            onChange, onEdit, onRegister, onRegenerate, onDiscard, onClose, error }) {
+  const list = (key, label) => <label className="strategy-room__field">
+    <span>{label}</span>
+    <textarea rows={Math.min(4, Math.max(2, (draft[key] || []).length))} value={(draft[key] || []).join('\n')}
+      onChange={e => onChange(key, e.target.value.split('\n').filter(line => line.trim()))}/>
+  </label>
+  const docList = (key, label) => (draft[key] || []).length > 0 && <div className="strategy-room__agenda-section">
+    <h4>{label}</h4><ul>{draft[key].map((line, i) => <li key={i}>{line}</li>)}</ul></div>
+  const docText = (key, label) => draft[key]?.trim() && <div className="strategy-room__agenda-section">
+    <h4>{label}</h4><p>{draft[key]}</p></div>
+  // 결정 사항은 줄 단위 항목이면 목록으로, 기존 긴 초안은 문단 그대로 읽을 수 있게 유지한다.
+  const proposalLines = (draft.proposal || '').split('\n').map(line => line.trim()).filter(Boolean)
+  const refs = <p className="strategy-room__agenda-refs">
+    기반 분석 {displayAnalysisId || (links?.analysis_result_id && '#' + links.analysis_result_id)}
+    {' · 회의 #'}{links?.meeting_id}
+    {links?.simulation_ids?.length ? ' · 참조 시뮬레이션 ' + links.simulation_ids.map(id => '#' + id).join(', ') : ''}</p>
+  return <section className="strategy-room__agenda" aria-label="의사결정 안건 초안">
+    <div className="strategy-room__agenda-head">
+      <h3>의사결정 안건 초안</h3>
+      <p>AI가 회의 대화를 정리한 초안입니다. 검토·수정 후 등록하면 기존 의사결정 관리로 넘어갑니다 — 등록만으로 채택되지 않습니다.</p>
+    </div>
+    {registered && <p className="strategy-room__agenda-done" role="status">
+      이미 의사결정으로 등록된 안건입니다 — 채택·보류·기각은 의사결정 페이지에서 결정합니다.
+      {decisionId && <> <Link className="strategy-room__text-button"
+        to={'/app/decisions?decision_id=' + decisionId}>의사결정 #{decisionId} 보기</Link></>}</p>}
+    {stale && <p className="strategy-room__agenda-stale" role="status">
+      안건 생성 이후 대화 또는 시뮬레이션 첨부가 추가되었습니다. 최신 논의를 반영하지 않을 수 있습니다.
+      <button type="button" className="strategy-room__text-button" disabled={busy}
+        onClick={onRegenerate}>최신 내용으로 다시 만들기</button></p>}
+    <div className="strategy-room__agenda-body">
+      {editing ? <div className="strategy-room__agenda-grid">
+        <label className="strategy-room__field"><span>안건명</span>
+          <input value={draft.title || ''} maxLength={300} onChange={e => onChange('title', e.target.value)}/></label>
+        <label className="strategy-room__field"><span>핵심 문제</span>
+          <textarea rows={2} value={draft.problem || ''} onChange={e => onChange('problem', e.target.value)}/></label>
+        <label className="strategy-room__field"><span>제안 결정 사항 (줄 단위)</span>
+          <textarea rows={3} value={draft.proposal || ''} onChange={e => onChange('proposal', e.target.value)}/></label>
+        {list('actions', '주요 실행 사항 (줄 단위)')}
+        {list('expected_effects', '예상 효과 (줄 단위)')}
+        {list('preconditions', '전제 조건·실행 조건 (줄 단위)')}
+        {list('risks', '주요 위험 및 미검증 사항 (줄 단위)')}
+        <label className="strategy-room__field"><span>담당 부서·담당자</span>
+          <input value={draft.assignee || ''} maxLength={100} placeholder="대화에서 확인되지 않으면 비워둡니다"
+            onChange={e => onChange('assignee', e.target.value)}/></label>
+        <label className="strategy-room__field"><span>실행 기한</span>
+          <input type="date" value={draft.due_date || ''} onChange={e => onChange('due_date', e.target.value)}/></label>
+        <label className="strategy-room__field"><span>논의 근거·참조</span>
+          <textarea rows={2} value={draft.basis || ''} onChange={e => onChange('basis', e.target.value)}/></label>
+      </div> : <div className="strategy-room__agenda-doc">
+        <h4 className="strategy-room__agenda-title">{draft.title || '(안건명 미입력)'}</h4>
+        {docText('problem', '핵심 문제')}
+        {proposalLines.length > 1
+          ? <div className="strategy-room__agenda-section"><h4>제안 결정 사항</h4>
+            <ul>{proposalLines.map((line, i) => <li key={i}>{line}</li>)}</ul></div>
+          : docText('proposal', '제안 결정 사항')}
+        {docList('actions', '주요 실행 사항')}
+        {docList('expected_effects', '예상 효과')}
+        {docList('risks', '주요 위험 및 미검증 사항')}
+        {(draft.assignee || draft.due_date) && <div className="strategy-room__agenda-section">
+          <h4>담당 및 기한</h4>
+          <p>{[draft.assignee && '담당 ' + draft.assignee, draft.due_date && '실행 기한 ' + draft.due_date]
+            .filter(Boolean).join(' · ')}</p></div>}
+        <details className="strategy-room__agenda-more">
+          <summary>상세 실행 조건 및 참조 근거 보기</summary>
+          {docList('preconditions', '전제 조건·실행 조건')}
+          {draft.basis && <div className="strategy-room__agenda-section"><h4>논의 근거</h4><p>{draft.basis}</p></div>}
+          {refs}
+        </details>
+      </div>}
+      {editing && refs}
+      <ErrorBox error={error}/>
+    </div>
+    <div className="strategy-room__agenda-actions">
+      <button type="button" className="strategy-room__text-button" onClick={onClose}>닫기</button>
+      {editing
+        ? <button type="button" className="strategy-room__primary" onClick={() => onEdit(false)}>수정 완료</button>
+        : !registered && <>
+          <button type="button" className="strategy-room__text-button" onClick={() => onEdit(true)}>안건 수정</button>
+          <button type="button" className="strategy-room__primary" disabled={busy || !draft.title?.trim()}
+            onClick={onRegister}>검토 완료 · 안건 등록</button>
+        </>}
+      <button type="button" className="strategy-room__text-button strategy-room__agenda-discard" onClick={onDiscard}>초안 폐기</button>
+    </div>
+  </section>
+}
+
 export default function StrategyMeetingRoom({ analysis, canWrite, companyName, initialMeetingId }) {
+  const { user } = useAuth()
+  const scope = user?.company_id || companyName || 'default'
   const location = useLocation()
   const navigate = useNavigate()
   const [latest, setLatest] = useState(analysis || null)
@@ -221,6 +326,10 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
   const [questionSets, setQuestionSets] = useState({})
   const [questionRequest, setQuestionRequest] = useState(null)
   const [questionError, setQuestionError] = useState(null)
+  const [agenda, setAgenda] = useState(null) // { draft, links, meta } — 회의별 안건 초안
+  const [agendaOpen, setAgendaOpen] = useState(false)
+  const [agendaEditing, setAgendaEditing] = useState(false)
+  const [agendaError, setAgendaError] = useState('')
   const lock = useRef(false)
   const questionLock = useRef(false)
   const transcript = useRef(null)
@@ -262,7 +371,8 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     api(BASE + '/' + initialMeetingId, { signal: controller.signal }).then(saved => {
       if (!controller.signal.aborted) {
         showSavedMeeting(saved)
-        setQuestion('')
+        setQuestion(sessionGet(questionKey(scope, saved.id)) || '')
+        sessionSet(lastMeetingKey(scope), String(saved.id))
       }
     }).catch(err => {
       if (!controller.signal.aborted) setError('회의 조회 실패 · ' + err.message)
@@ -274,6 +384,16 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     })
     return () => { controller.abort(); lock.current = false }
   }, [initialMeetingId])
+
+  // 메뉴 이동 후 회의실로 돌아오면 마지막으로 보던 회의를 복원한다(새 회의 시작 시 지워짐).
+  const restoredLast = useRef(false)
+  useEffect(() => {
+    if (loading || meeting || restoredLast.current) return
+    restoredLast.current = true
+    if (initialMeetingId) return
+    const stored = Number(sessionGet(lastMeetingKey(scope)))
+    if (Number.isSafeInteger(stored) && stored > 0) openMeeting(stored)
+  }, [loading])
 
   const analysisData = meeting ? { strategies: meeting.strategies, key_issues: meeting.key_issues } : latest?.analysis
   const strategies = latest?.analysis?.strategies || []
@@ -352,13 +472,42 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     setAwayFromLatest(panel.scrollHeight - panel.scrollTop - panel.clientHeight > 100)
   }, [loading, meeting, pendingQuestion, location, navigate])
 
+  function syncMeetingParam(id) {
+    const params = new URLSearchParams(location.search)
+    params.set('tab', 'room')
+    if (id) params.set('meeting_id', String(id)); else params.delete('meeting_id')
+    navigate({ pathname: location.pathname, search: '?' + params }, { replace: true })
+  }
+
+  function resetAgenda() {
+    setAgenda(null); setAgendaOpen(false); setAgendaEditing(false); setAgendaError('')
+  }
+
+  function restoreAgenda(meetingId) {
+    const saved = meetingId ? loadDraft(scope, meetingId) : null
+    setAgenda(saved ? { draft: saved.draft, links: saved.links, meta: saved.meta || {},
+      registered: saved.registered, registered_decision_id: saved.registered_decision_id } : null)
+    setAgendaOpen(false); setAgendaEditing(false); setAgendaError('')
+  }
+
+  function persistAgenda(next) {
+    setAgenda(next)
+    if (next) saveDraft(scope, next.links?.meeting_id, next)
+    else if (meeting?.id) clearDraft(scope, meeting.id)
+  }
+
+  const newMeetingKey = id => 'new:' + (id || 'general')
+
   function newMeeting(id = null) {
     if (lock.current || !canWrite || !latest) return
-    if (meeting || id === null) setQuestion('')
+    if (meeting || id === null) setQuestion(sessionGet(questionKey(scope, newMeetingKey(id))) || '')
     setMeeting(null)
     setReferences({ meetingId: null, ids: [] })
     setStrategyId(id)
     setError('')
+    resetAgenda()
+    sessionSet(lastMeetingKey(scope), null)
+    syncMeetingParam(null)
     positionedMeeting.current = null
     questionAnchor.current = null
     if (transcript.current) transcript.current.scrollTop = 0
@@ -373,7 +522,9 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
     try {
       const saved = await api(BASE + '/' + id)
       showSavedMeeting(saved)
-      setQuestion('')
+      setQuestion(sessionGet(questionKey(scope, saved.id)) || '')
+      sessionSet(lastMeetingKey(scope), String(saved.id))
+      syncMeetingParam(saved.id)
     } catch (err) {
       setError('회의 조회 실패 · ' + err.message)
     } finally {
@@ -383,10 +534,64 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
   }
 
   function showSavedMeeting(saved) {
+    const switched = meeting?.id !== saved.id
     setMeeting(saved)
+    if (switched) restoreAgenda(saved.id)
     if (saved.messages?.length) {
       setMeetings(previous => previous.some(item => item.id === saved.id) ? previous : [saved, ...previous])
     }
+  }
+
+  // 유효한 사용자-AI 대화(완료된 질문 + 완료된 답변)가 있어야 안건을 만들 수 있다.
+  const hasExchange = history.some(m => m.role === 'user' && m.status === 'complete')
+    && history.some(m => m.role === 'assistant' && m.status === 'complete')
+
+  // 안건 생성 이후 대화·시뮬레이션이 추가되면 초안이 최신 논의를 반영하지 않을 수 있음.
+  const agendaStale = Boolean(agenda && meeting?.id === agenda.links?.meeting_id && (
+    history.length > (agenda.meta?.message_count ?? 0)
+    || (meeting?.simulations || []).some(s => !(agenda.meta?.simulation_ids || []).includes(s.simulation_id))))
+
+  async function makeAgenda(regenerate = false) {
+    if (!meeting?.id || !hasExchange || operation === 'agenda' || generating || !canWrite) return
+    if (regenerate && agenda &&
+        !window.confirm('새로 만든 안건이 기존 초안을 대체합니다. 계속할까요?')) return
+    setOperation('agenda')
+    setAgendaError('')
+    try {
+      const result = await api(`${BASE}/${meeting.id}/decision-draft`, { method: 'POST', body: {} })
+      persistAgenda({ draft: result.draft, links: result.links,
+        meta: { message_count: result.message_count ?? history.length,
+          simulation_ids: result.links?.simulation_ids || [] } })
+      setAgendaOpen(true)
+      setAgendaEditing(false)
+    } catch (err) {
+      setAgendaError(err.message)
+    } finally {
+      setOperation('')
+    }
+  }
+
+  function updateAgenda(key, value) {
+    persistAgenda(agenda ? { ...agenda, draft: { ...agenda.draft, [key]: value } } : agenda)
+  }
+
+  function discardAgenda() {
+    if (!agenda) return
+    clearDraft(scope, agenda.links?.meeting_id || meeting?.id)
+    resetAgenda()
+  }
+
+  function registerAgenda() {
+    if (!agenda) return
+    const links = agenda.links
+    const params = new URLSearchParams({ meeting_id: String(links.meeting_id),
+      ...(links.analysis_result_id ? { analysis_result_id: String(links.analysis_result_id) } : {}),
+      ...(links.strategy_id ? { strategy_id: links.strategy_id } : {}) })
+    // 참조 시뮬레이션이 1건이면 기존 단일 참조 필드에 담는다 — 여러 건이면 회의 링크로 모두 보존.
+    if (links.simulation_ids?.length === 1) params.set('simulation_id', String(links.simulation_ids[0]))
+    persistAgenda({ ...agenda, pending_registration: true })
+    navigate('/app/decisions?' + params, {
+      state: { agendaDraft: decisionDraftFrom(agenda.draft, links) } })
   }
 
   async function send(value) {
@@ -403,7 +608,10 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
       if (!active) {
         active = await api(BASE, { method: 'POST', body: { analysis_result_id: latest.id, strategy_id: strategyId } })
         setMeeting(active)
+        sessionSet(lastMeetingKey(scope), String(active.id))
+        syncMeetingParam(active.id)
       }
+      sessionSet(questionKey(scope, active.id), null)
       showSavedMeeting(await api(BASE + '/' + active.id + '/messages', {
         method: 'POST', body: { content, ...(selectedIds.length ? { simulation_ids: selectedIds } : {}) },
       }))
@@ -467,7 +675,9 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           {meetings.map(item => <button type="button" key={item.id} className="strategy-room__option"
             aria-pressed={meeting?.id === item.id} disabled={Boolean(operation)} onClick={() => openMeeting(item.id)}>
             <strong>{item.strategy_id ? (item.selected_strategy?.name || (item.analysis_result_id === latest?.id
-              && strategies.find(s => s.strategy_id === item.strategy_id)?.name) || '전략 회의') : '종합 상담'}</strong>
+              && strategies.find(s => s.strategy_id === item.strategy_id)?.name)
+              || (item.first_question ? item.first_question.slice(0, 40) : '전략 회의'))
+              : (item.first_question ? item.first_question.slice(0, 40) : '종합 상담')}</strong>
             <span>{fmtDate(item.created_at)} · 회의 #{item.id}</span>
           </button>)}
           {listError ? <p role="alert" className="strategy-room__muted">{listError}</p>
@@ -479,7 +689,18 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           <h3>{title}</h3>
           {selected?.problem && <p>{selected.problem}</p>}
           {simulationLink && <Link className="strategy-room__simulation-button" to={simulationLink}><Icon name="advisor"/> 시뮬레이션 검토</Link>}
-          {meeting?.id && <DecisionLink meetingId={meeting.id}/>}
+          {canWrite && meeting?.id && history.length > 0 && <>
+            {agenda && !agendaOpen && <span className="strategy-room__agenda-state" role="status">
+              {agenda.registered ? '안건 등록 완료 · 채택은 의사결정에서 진행'
+                : agendaStale ? '안건 생성 완료 · 미등록 · 최신 논의 미반영' : '안건 생성 완료 · 미등록'}</span>}
+            <button type="button" className="strategy-room__simulation-button"
+              disabled={Boolean(operation) || generating || (!agenda && !hasExchange)}
+              title={hasExchange ? '' : '사용자와 AI의 완료된 대화가 있어야 안건을 만들 수 있습니다'}
+              onClick={() => (agenda ? setAgendaOpen(open => !open) : makeAgenda())}>
+              {operation === 'agenda' ? '안건 생성 중…'
+                : agenda ? (agendaOpen ? '회의 대화로 돌아가기' : '생성된 안건 보기')
+                  : 'AI 의사결정 안건 만들기'}</button>
+          </>}
           {(selected?.department || selected?.timing || issues.length > 0) && <details>
             <summary>전략 배경 및 실행 조건</summary>
             {selected.department && <p>담당 권장 부서 · {selected.department}</p>}
@@ -488,7 +709,17 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           </details>}
         </div>}
         <ErrorBox error={error}/>
+        {agendaError && !agenda && <ErrorBox error={agendaError}/>}
+        {agenda && agendaOpen && <AgendaDraftPanel draft={agenda.draft} links={agenda.links}
+          stale={agendaStale} editing={agendaEditing} busy={operation === 'agenda'}
+          registered={Boolean(agenda.registered)} decisionId={agenda.registered_decision_id}
+          displayAnalysisId={agenda.links?.analysis_result_id === latest?.id ? latest?.display_id : null}
+          error={agendaError} onClose={() => setAgendaOpen(false)} onRegister={registerAgenda}
+          onEdit={setAgendaEditing} onRegenerate={() => makeAgenda(true)} onDiscard={discardAgenda}
+          onChange={updateAgenda}/>}
+        {/* 안건 문서를 여는 동안에는 대화 대신 안건이 채팅 영역을 차지한다 — 스크롤은 안건 본문 안에서 처리. */}
         <div ref={transcript} className="strategy-room__transcript" aria-label="회의 대화" tabIndex={0}
+          hidden={Boolean(agenda && agendaOpen)}
           onScroll={event => {
             const panel = event.currentTarget
             if (meeting?.id) savedScroll(meeting.id, panel.scrollTop)
@@ -526,7 +757,7 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           </div>}
           {(timeline.length > 0 || pendingQuestion || generating) && <div className="strategy-room__messages">
             {timeline.map(({ item: message, key, attachment, instant }) => attachment
-              ? <AttachedSimulation key={key} item={message} selected={selectedIds.includes(message.simulation_id)}
+              ? <AttachedSimulation key={key} item={message} meetingId={meeting?.id} selected={selectedIds.includes(message.simulation_id)}
                 onSelect={canSend ? () => setReferences({ meetingId: meeting.id,
                   ids: selectedIds.includes(message.simulation_id) ? selectedIds.filter(id => id !== message.simulation_id)
                     : [...selectedIds, message.simulation_id].slice(0, 20) }) : null}/>
@@ -564,7 +795,9 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           </div>}
           <div className="strategy-room__input">
             <textarea ref={input} aria-label="전략 상담 질문" rows={2} value={question} maxLength={8000}
-              onChange={event => setQuestion(event.target.value)} disabled={!canWrite || !target}
+              onChange={event => { setQuestion(event.target.value)
+                sessionSet(questionKey(scope, meeting?.id || newMeetingKey(strategyId)), event.target.value || null) }}
+              disabled={!canWrite || !target}
               placeholder={!canWrite ? '조회 전용 권한입니다.' : target ? '검토할 전략이나 새로운 조건을 입력하세요.' : '저장된 분석이 필요합니다.'}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {

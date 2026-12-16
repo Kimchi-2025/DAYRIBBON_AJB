@@ -5,6 +5,7 @@ import { useAuth } from '../auth'
 import './Kpi.css'
 import FinancialAnalysis from './FinancialAnalysis'
 import { canCompareCompletedOrderMonths, cashTone, goalTone, MetricIcon, metricIconType, metricTone, statusTone } from './KpiVisuals'
+import { PriorityPill, PRIORITY_RANK } from '../components/analysisVisuals'
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 const TABS = [['overview', '종합 현황'], ['financial', '재무·수익성'], ['sales', '판매·수주'], ['inventory', '구매·재고'], ['production', '생산·품질'], ['liquidity', '자금·유동성']]
@@ -274,6 +275,19 @@ export default function Kpi() {
   const refresh = () => { requests.clear(); setRefreshKey(value => value + 1) }
 
   const visibleData = data?.company_id === user?.company_id ? data : null
+  // 공통 대응 긴급도(관리 분석 API의 response_priority) — AI 분석·CEO 보고서와 같은 규칙.
+  const rp = visibleData?.response_priority
+  const DOMAIN_METRICS = {
+    financial: ['operating_margin', 'revenue', 'concentration'],
+    sales: ['new_orders', 'on_time_delivery', 'receivables_overdue'],
+    inventory: ['material_shortage'],
+    production: ['production_attainment', 'yield'],
+    liquidity: ['cash', 'investment_scenario', 'fx_timing', 'receivables_overdue', 'payables_overdue'],
+  }
+  const domainEntry = key => {
+    const list = (DOMAIN_METRICS[key] || []).map(k => rp?.metrics?.[k]).filter(Boolean)
+    return list.reduce((a, b) => PRIORITY_RANK[a.level] <= PRIORITY_RANK[b.level] ? a : b, list[0] || null)
+  }
   const f = visibleData?.financial?.value
   const cash = data?.cash_flow?.base?.value
   const sales = data?.sales?.value
@@ -301,15 +315,18 @@ export default function Kpi() {
     { tab: 'liquidity', label: '자금·유동성', value: money(cash?.minimum_balance), sub: `추가 유동성 ${money(cash?.required_liquidity)}`, status: data?.cash_flow?.base, tone: cashTone(cash?.minimum_balance,goals.minimum_operating_cash?.value) },
   ]
   const items = []
-  if (cash?.first_cash_shortage) items.push({ tab: 'liquidity', label: '현금 부족 예상', value: `${cash.first_cash_shortage} · 추가 ${money(cash.required_liquidity)}` })
-  if (canCompareCompletedOrderMonths(latestOrders, previousOrders, data?.as_of) && latestOrders.amount < previousOrders.amount) items.push({ tab: 'sales', label: '월별 확정 수주 감소', value: `${previousOrders.month} 대비 ${latestOrders.month} ${percent((latestOrders.amount - previousOrders.amount) / Math.abs(previousOrders.amount) * 100)}` })
-  if (first) items.push({ tab: 'inventory', label: `${first.material_name || '품목'} 계획 수요 부족 예상`, value: `${first.shortage.date} · ${number(first.shortage.shortage_qty)} ${first.unit}` })
-  if (marginDiff != null && marginDiff < 0) items.push({ tab: 'financial', label: '영업이익률 목표 미달', value: `목표 대비 ${number(marginDiff)}%p` })
-  if (attainment != null && goals.production_attainment?.value != null && attainment < goals.production_attainment.value) items.push({ tab: 'production', label: '생산계획 달성률 목표 미달', value: `${percent(attainment)} · 목표 ${percent(goals.production_attainment.value)}` })
-  if (sales?.delivery_on_time?.percent != null && goals.on_time_delivery?.value != null && sales.delivery_on_time.percent < goals.on_time_delivery.value) items.push({ tab: 'sales', label: '납기 준수율 목표 미달', value: `${percent(sales.delivery_on_time.percent)} · 목표 ${percent(goals.on_time_delivery.value)}` })
+  if (cash?.first_cash_shortage) items.push({ tab: 'liquidity', metric: 'cash', label: '현금 부족 예상', value: `${cash.first_cash_shortage} · 추가 ${money(cash.required_liquidity)}` })
+  if (canCompareCompletedOrderMonths(latestOrders, previousOrders, data?.as_of) && latestOrders.amount < previousOrders.amount) items.push({ tab: 'sales', metric: 'new_orders', label: '월별 확정 수주 감소', value: `${previousOrders.month} 대비 ${latestOrders.month} ${percent((latestOrders.amount - previousOrders.amount) / Math.abs(previousOrders.amount) * 100)}` })
+  if (first) items.push({ tab: 'inventory', metric: 'material_shortage', label: `${first.material_name || '품목'} 계획 수요 부족 예상`, value: `${first.shortage.date} · ${number(first.shortage.shortage_qty)} ${first.unit}` })
+  if (marginDiff != null && marginDiff < 0) items.push({ tab: 'financial', metric: 'operating_margin', label: '영업이익률 목표 미달', value: `목표 대비 ${number(marginDiff)}%p` })
+  if (attainment != null && goals.production_attainment?.value != null && attainment < goals.production_attainment.value) items.push({ tab: 'production', metric: 'production_attainment', label: '생산계획 달성률 목표 미달', value: `${percent(attainment)} · 목표 ${percent(goals.production_attainment.value)}` })
+  if (sales?.delivery_on_time?.percent != null && goals.on_time_delivery?.value != null && sales.delivery_on_time.percent < goals.on_time_delivery.value) items.push({ tab: 'sales', metric: 'on_time_delivery', label: '납기 준수율 목표 미달', value: `${percent(sales.delivery_on_time.percent)} · 목표 ${percent(goals.on_time_delivery.value)}` })
   const customerRisk = f?.customer_concentration
   const riskTop = [...(customerRisk?.customers || [])].sort((a, b) => (b.concentration_percent ?? -Infinity) - (a.concentration_percent ?? -Infinity))[0]
-  if (customerRisk?.status === 'available' && customerRisk.threshold != null && riskTop?.concentration_percent > customerRisk.threshold) items.push({ tab: 'financial', label: '평가 기간 거래처 집중도 기준 초과', value: `${riskTop.name} ${percent(riskTop.concentration_percent)} · 기준 ${percent(customerRisk.threshold)}` })
+  if (customerRisk?.status === 'available' && customerRisk.threshold != null && riskTop?.concentration_percent > customerRisk.threshold) items.push({ tab: 'financial', metric: 'concentration', label: '평가 기간 거래처 집중도 기준 초과', value: `${riskTop.name} ${percent(riskTop.concentration_percent)} · 기준 ${percent(customerRisk.threshold)}` })
+  // 실제 대응 우선순위(공통 긴급도 등급) 순으로 정렬 — 등급이 없으면 기존 산출 순서를 유지한다.
+  const itemRank = item => PRIORITY_RANK[rp?.metrics?.[item.metric]?.level] ?? PRIORITY_RANK.observe + 1
+  const orderedItems = [...items].sort((a, b) => itemRank(a) - itemRank(b))
 
   return <div className="kpage">
     <header className="kpage-header"><div><h1>경영 KPI 분석</h1><p>{context?.company?.name || user?.company_name || '기업 정보 미확보'} · {context?.company?.industry || '업종 미확보'} · 완료 재무월 {data?.financial?.period?.from?.slice(0, 7) || '미확보'}</p></div><div className="kpage-controls"><label>분석 기준일<input type="date" value={selectedDate || data?.as_of || ''} onChange={e => choose('as_of', e.target.value)} /></label><button onClick={refresh}>새로고침</button></div></header>
@@ -320,8 +337,8 @@ export default function Kpi() {
     {visibleData && <>
       <div className="kpage-caption">응답 기준일 {data.as_of} {selectedDate && selectedDate !== data.as_of && `· 요청 기준일 ${selectedDate}`} · 재무 {data.financial?.period?.from?.slice(0, 7) || '미확보'} 완료 월 {data.erp_snapshot_as_of && data.erp_snapshot_as_of !== data.as_of && `· ERP 스냅샷 ${data.erp_snapshot_as_of}: 선택 기준일과 달라 미확보`}</div>
       {tab === 'overview' ? <>
-        <section className="kpage-brief"><div><small>경영 이슈 요약 · 계산 결과 기반</small><h2>{items.length ? '우선 확인할 경영 현황' : '확인 가능한 이슈가 없습니다'}</h2><p>미확보 분석은 위험 없음으로 판단하지 않습니다.</p></div><div className="kpage-brief-items">{items.slice(0, 3).map(item => <button key={item.tab} onClick={() => choose('tab', item.tab)}><strong>{item.label}</strong><span>{item.value} →</span></button>)}</div></section>
-        <div className="kpage-section-head"><h2>분야별 핵심 지표</h2><span>선택하면 분야별 분석으로 이동</span></div><div className="kpage-topics">{topics.map(x => <button className={`kpage-topic ${x.tone || statusTone(x.status?.status)}`} key={x.tab} onClick={() => choose('tab', x.tab)}><span><MetricIcon type={metricIconType(x.label)}/>{x.label} <b>↗</b></span><strong>{x.value}</strong><small>{x.sub}</small><small>{state(x.status?.status)} · {x.status?.generated_data === true ? '시연 데이터' : x.status?.generated_data === false ? '실제 데이터' : '출처 미확인'}</small></button>)}</div>
+        <section className="kpage-brief"><div><small>경영 이슈 요약 · 계산 결과 기반</small><h2>{items.length ? '우선 확인할 경영 현황' : '확인 가능한 이슈가 없습니다'}</h2><p>미확보 분석은 위험 없음으로 판단하지 않습니다.</p></div><div className="kpage-brief-items">{orderedItems.slice(0, 3).map((item, i) => { const lv = rp?.metrics?.[item.metric]?.level; return <button className={lv ? `kpage-brief-item--${lv}` : undefined} key={`${item.tab}-${i}`} onClick={() => choose('tab', item.tab)}><strong>{item.label}</strong><PriorityPill entry={rp?.metrics?.[item.metric]} /><span>{item.value} →</span></button> })}</div></section>
+        <div className="kpage-section-head"><h2>분야별 핵심 지표</h2><span>선택하면 분야별 분석으로 이동</span></div><div className="kpage-topics">{topics.map(x => { const pr = domainEntry(x.tab); return <button className={`kpage-topic ${pr?.level ? `kpage-topic--${pr.level}` : x.tone || statusTone(x.status?.status)}`} key={x.tab} onClick={() => choose('tab', x.tab)}><span><MetricIcon type={metricIconType(x.label)}/>{x.label} <b>↗</b></span><strong>{x.value}</strong><PriorityPill entry={pr} /><small>{x.sub}</small><small>{state(x.status?.status)} · {x.status?.generated_data === true ? '시연 데이터' : x.status?.generated_data === false ? '실제 데이터' : '출처 미확인'}</small></button> })}</div>
         <section className="kpage-panel"><h2>주요 목표 달성 현황</h2><div className="kpage-goals"><GoalRow label="매출액" value={f?.revenue} goal={goals.monthly_revenue} unit="KRW"/><GoalRow label="영업이익률" value={f?.operating_margin_percent} goal={goals.operating_margin} unit="%"/><GoalRow label="생산계획 달성률" value={attainment} goal={goals.production_attainment} unit="%"/><GoalRow label="납기 준수율" value={sales?.delivery_on_time?.percent} goal={goals.on_time_delivery} unit="%"/></div></section>
         <details className="kpage-panel"><summary>기타 표준 KPI 및 데이터 상태</summary><p>완료 월 기준으로 공통 엔진이 제공하는 순이익 {money(f?.net_income)} · 순이익률 {percent(f?.net_margin_percent)} · 전월 매출 성장률 {percent(f?.revenue_mom_percent)} · 전년 매출 성장률 {percent(f?.revenue_yoy_percent)} · 부채비율 {percent(f?.debt_ratio_percent)} · 유동비율 {percent(f?.current_ratio_percent)}</p><p>비용 증가율, 제조원가, 원자재 구매비, 재고 회전율, 수출입 및 외화 결제 비중은 기준 기간과 원천 검증 후 상세 탭에 연결합니다.</p></details>
       </> : tab === 'financial' ? <FinancialAnalysis financial={data.financial} goals={goals} riskThreshold={context?.settings?.risk_thresholds?.max_customer_concentration} /> : tab === 'sales' ? <SalesAnalysis data={data} goals={goals} asOf={data.as_of} /> : tab === 'inventory' ? <InventoryAnalysis data={data} asOf={data.as_of} /> : tab === 'production' ? <ProductionAnalysis data={data} goals={goals} asOf={data.as_of} /> : tab === 'liquidity' ? <LiquidityAnalysis data={data} goals={goals} asOf={data.as_of} /> : <section className="kpage-panel kpage-detail"><h2>{TABS.find(([key]) => key === tab)?.[1]}</h2><p>상세 분석은 다음 단계에서 연결합니다. 현재 공통 분석으로 확보된 대표 지표입니다.</p><strong>{topics.find(x => x.tab === tab)?.value}</strong><p>{topics.find(x => x.tab === tab)?.sub}</p><p>상태: {state(topics.find(x => x.tab === tab)?.status?.status)}</p></section>}

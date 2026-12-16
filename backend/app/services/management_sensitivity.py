@@ -38,7 +38,8 @@ def integrated_impact_analysis(grouped, as_of, exchange_rate, cash_flow, foreign
                 continue
             item = by_currency.setdefault(currency, {"receivable_krw": Decimal(0), "payable_krw": Decimal(0),
                                                        "planned_receivable_krw": Decimal(0), "planned_payable_krw": Decimal(0)})
-            side = "receivable" if "receivable" in row.get("exposure_type", "") else "payable"
+            kind = row.get("exposure_type", "")
+            side = "receivable" if "receivable" in kind or kind == "unshipped_confirmed_order" else "payable"
             is_planned = "planned" in row.get("status", "")
             key = ("planned_" if is_planned else "") + side + "_krw"
             item[key] += _d(row.get("amount_contract_currency")) * scenario_rate
@@ -75,7 +76,8 @@ def integrated_impact_analysis(grouped, as_of, exchange_rate, cash_flow, foreign
                 settlement = row.get("expected_settlement_date")
                 if not settlement or settlement not in by_day:
                     continue
-                side = "receivable" if "receivable" in row.get("exposure_type", "") else "payable"
+                kind = row.get("exposure_type", "")
+                side = "receivable" if "receivable" in kind or kind == "unshipped_confirmed_order" else "payable"
                 delta = float(_d(row.get("amount_contract_currency")) * scenario_rate) * (1 if side == "receivable" else -1)
                 for point in daily:
                     if point["date"] >= settlement:

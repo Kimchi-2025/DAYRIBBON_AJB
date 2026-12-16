@@ -3,6 +3,9 @@
 공통 수집 뉴스(company_id=NULL)는 모든 기업이 공유하고,
 기업별 관련성은 company_news_scores로 병합해 제공한다.
 """
+from datetime import date
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -11,7 +14,7 @@ from ..database import get_db
 from ..deps import get_current_user
 from ..models import CompanyNewsScore, NewsItem, User
 from ..utils import company_or_common
-from ..services.finance_market_provider import FinanceMarketProvider
+from ..services.finance_market_provider import FinanceMarketProvider, FinanceNewsError
 
 router = APIRouter(prefix="/api/news", tags=["news"])
 
@@ -27,30 +30,49 @@ def finance_analysis(start: str | None = None, end: str | None = None,
         start=start, end=end, industry_id=industry_id, event_id=event_id)
 
 
-@router.get("/finance-industry-trends/latest")
-def finance_industry_trends_latest(section: str,
-                                   user: User = Depends(get_current_user)):
+def _industry_response(user, path, params, refresh):
     if not user.company_id:
         raise HTTPException(400, "활성 기업이 없습니다.")
-    data, status = FinanceMarketProvider().read_industry_trends(section, {"section": section}, latest=True)
-    if data is None:
-        return {"status": status, "start": None, "end": None}
-    return data
+    try:
+        return FinanceMarketProvider().read_industry_trends(path, params, refresh=refresh)
+    except FinanceNewsError as exc:
+        raise HTTPException(exc.status, exc.detail) from exc
+
+
+def _check_period(start, end, max_days):
+    if not 0 <= (end - start).days < max_days:
+        raise HTTPException(400, f"조회 기간은 시작일을 포함해 최대 {max_days}일입니다.")
+
+
+@router.get("/finance-industry-trends/latest")
+def finance_industry_trends_latest(section: Literal["disclosures", "policy", "news"],
+                                   refresh: bool = False, user: User = Depends(get_current_user)):
+    return _industry_response(user, "latest", {"section": section}, refresh)
+
+
+@router.get("/finance-industry-trends/news/group-articles")
+def finance_industry_group_articles(start: date, end: date, group_id: str = Query(min_length=1),
+                                    refresh: bool = False, user: User = Depends(get_current_user)):
+    _check_period(start, end, 7)
+    return _industry_response(user, "news/group-articles",
+                              {"start": start.isoformat(), "end": end.isoformat(), "group_id": group_id},
+                              refresh)
 
 
 @router.get("/finance-industry-trends/{section}")
-def finance_industry_trends(section: str, start: str, end: str,
-                            user: User = Depends(get_current_user)):
-    if not user.company_id:
-        raise HTTPException(400, "활성 기업이 없습니다.")
-    if section not in {"disclosures", "policy", "news"}:
-        raise HTTPException(400, "지원하지 않는 Finance 산업 동향 영역입니다.")
-    data, status = FinanceMarketProvider().read_industry_trends(
-        section, {"start": start, "end": end})
-    if data is None:
-        return {"status": status, "section": section, "start": start, "end": end,
-                "items": [], "groups": [], "document_count": 0}
-    return data
+def finance_industry_trends(section: Literal["disclosures", "policy", "news"], start: date, end: date,
+                            limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0),
+                            industry_id: str | None = None,
+                            article_filter: Literal["all", "single", "multiple"] = "all",
+                            refresh: bool = False, user: User = Depends(get_current_user)):
+    _check_period(start, end, 7 if section == "news" else 30)
+    params = {"start": start.isoformat(), "end": end.isoformat()}
+    if section == "news":
+        params.update(limit=limit, offset=offset, article_filter=article_filter)
+        if industry_id:
+            params["industry_id"] = industry_id
+    return _industry_response(user, section, params, refresh)
+
 
 CATEGORIES = ["반도체", "정책", "거시경제", "공급망", "환율", "금리", "원자재", "수출입", "산업동향"]
 

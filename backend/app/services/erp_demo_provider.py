@@ -1,21 +1,24 @@
 """Read-only access to the explicitly generated, versioned ERP demo package."""
 import hashlib
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
 from .. import config
 from ..models import Company, CompanyAnalysisSettings, Membership, User
 
-PACKAGE_DIR = Path(__file__).resolve().parents[3] / "demo_data" / "hanbit_semiconductor" / "v4"
+PACKAGE_ROOT = Path(__file__).resolve().parents[3] / "demo_data" / "hanbit_semiconductor"
+if config.ERP_DEMO_VERSION not in {"v4", "v5"}:
+    raise ValueError("ERP_DEMO_VERSION must be v4 or v5")
+PACKAGE_DIR = PACKAGE_ROOT / config.ERP_DEMO_VERSION
 COMPANY_ID = 1
 COMPANY_NAME = "(데모) 한빛세미텍"
 
 
 def authorize_demo_erp(db, user):
     """서버에서 확인한 활성 사용자와 기업 설정을 모든 조회 경로에 적용한다."""
-    if config.IS_PROD or not config.DEMO_EVENTS_ENABLED:
+    if not config.ERP_DEMO_ENABLED:
         raise HTTPException(404, "ERP 시연 데이터가 비활성화되어 있습니다.")
     if not isinstance(user, User) or user.id is None or not user.is_active:
         raise HTTPException(401, "인증된 사용자가 필요합니다.")
@@ -50,9 +53,40 @@ class VersionedDemoERPProvider:
 
     def availability(self, db, user):
         authorize_demo_erp(db, user)
+        return self.availability_for_company()
+
+    def availability_for_company(self):
         areas = sorted({item["area_key"] for item in self._datasets()})
         return [{"area_key": area, "source": "ERP", "provider": "demo_erp",
                  "generated_data": True, "status": "available"} for area in areas]
+
+    @property
+    def metadata(self):
+        return {"source": "ERP", "provider": "demo_erp", "generated_data": True,
+                "version": self.manifest["version"],
+                "erp_snapshot_as_of": self.manifest["as_of_date"],
+                "analysis_as_of_date": self.manifest.get("analysis_as_of_date"),
+                "snapshot_id": None, "status": "available"}
+
+    def dataset_status(self, dataset_id):
+        return "available" if any(item.get("dataset_id") == dataset_id for item in self._datasets()) else "unavailable"
+
+    def supports_analysis(self, analysis):
+        return True
+
+    def assert_analysis_date(self, analysis_date):
+        return None
+
+    def supports_analysis_date(self, analysis_date):
+        snapshot_date = self.manifest["as_of_date"]
+        if self.package_dir.name == "v5":
+            try:
+                snapshot = date.fromisoformat(str(snapshot_date))
+                requested = date.fromisoformat(str(analysis_date))
+                return snapshot <= requested <= snapshot + timedelta(days=1)
+            except ValueError:
+                return False
+        return str(analysis_date) == str(snapshot_date)
 
     def fetch(self, area_key: str, db, user, start_date: str | None = None,
               end_date: str | None = None, limit: int = 100, offset: int = 0):

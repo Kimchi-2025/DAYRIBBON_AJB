@@ -1,0 +1,772 @@
+{
+  "as_of": "2026-12-17",
+  "opening_balance_krw": 15000000000,
+  "entries": [
+    {
+      "date": "2026-05-04",
+      "source_id": "AP-PO-202606-M03-01",
+      "amount_krw": 3561900,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-06-03",
+      "source_id": "AP-PO-202607-M03-01",
+      "amount_krw": 3530180,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-06-13",
+      "source_id": "AP-PO-202606-M02-01",
+      "amount_krw": 20035665,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-06-30",
+      "amount_krw": 760482228,
+      "kind": "operating",
+      "source_id": "HIST-2026-06-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-06-30",
+      "amount_krw": 1245100405,
+      "kind": "payroll",
+      "source_id": "HIST-2026-06-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-07-04",
+      "source_id": "AP-PO-202608-M03-01",
+      "amount_krw": 2376000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-07-13",
+      "source_id": "AP-PO-202607-M02-01",
+      "amount_krw": 19857330,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-07-31",
+      "amount_krw": 1133055701,
+      "kind": "operating",
+      "source_id": "HIST-2026-07-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-07-31",
+      "amount_krw": 1075187386,
+      "kind": "payroll",
+      "source_id": "HIST-2026-07-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-08-04",
+      "source_id": "AP-PO-202609-M03-01",
+      "amount_krw": 1657040,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C04-P01-01",
+      "amount_krw": 609425379,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C04-P02-01",
+      "amount_krw": 462914459,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C04-P03-01",
+      "amount_krw": 256604676,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C05-P01-01",
+      "amount_krw": 481721508,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C05-P02-01",
+      "amount_krw": 365911660,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-07",
+      "source_id": "AR-DLV-SO-ACT-202606-C05-P03-01",
+      "amount_krw": 202833679,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-10",
+      "source_id": "AR-DLV-SO-ACT-202606-C03-P01-01",
+      "amount_krw": 757210593,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-10",
+      "source_id": "AR-DLV-SO-ACT-202606-C03-P02-01",
+      "amount_krw": 575170881,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-10",
+      "source_id": "AR-DLV-SO-ACT-202606-C03-P03-01",
+      "amount_krw": 318831125,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-13",
+      "source_id": "AP-PO-202608-M02-01",
+      "amount_krw": 13365000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-08-23",
+      "source_id": "AR-DLV-SO-ACT-202606-C01-P01-01",
+      "amount_krw": 1365488875,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-23",
+      "source_id": "AR-DLV-SO-ACT-202606-C01-P02-01",
+      "amount_krw": 1037214016,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-23",
+      "source_id": "AR-DLV-SO-ACT-202606-C01-P03-01",
+      "amount_krw": 574952804,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-24",
+      "source_id": "AR-DLV-SO-ACT-202606-C02-P01-01",
+      "amount_krw": 961707622,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-24",
+      "source_id": "AR-DLV-SO-ACT-202606-C02-P02-01",
+      "amount_krw": 730505127,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-24",
+      "source_id": "AR-DLV-SO-ACT-202606-C02-P03-01",
+      "amount_krw": 404936653,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-08-26",
+      "source_id": "AP-PO-202606-M01-01",
+      "amount_krw": 245640000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-08-31",
+      "amount_krw": 876230980,
+      "kind": "operating",
+      "source_id": "HIST-2026-08-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-08-31",
+      "amount_krw": 1263716298,
+      "kind": "payroll",
+      "source_id": "HIST-2026-08-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-03",
+      "source_id": "AP-PO-202610-M03-01",
+      "amount_krw": 6120080,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C04-P01-01",
+      "amount_krw": 551724044,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C04-P02-01",
+      "amount_krw": 495010845,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C04-P03-01",
+      "amount_krw": 263049157,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C05-P01-01",
+      "amount_krw": 391161433,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C05-P02-01",
+      "amount_krw": 351292996,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-06",
+      "source_id": "AR-DLV-SO-ACT-202607-C05-P03-01",
+      "amount_krw": 186572169,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-09",
+      "source_id": "AR-DLV-SO-ACT-202607-C03-P01-01",
+      "amount_krw": 740403158,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-09",
+      "source_id": "AR-DLV-SO-ACT-202607-C03-P02-01",
+      "amount_krw": 664550730,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-09",
+      "source_id": "AR-DLV-SO-ACT-202607-C03-P03-01",
+      "amount_krw": 353048775,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-13",
+      "source_id": "AP-PO-202609-M02-A",
+      "amount_krw": 6711030,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-22",
+      "source_id": "AR-DLV-SO-ACT-202607-C01-P01-01",
+      "amount_krw": 1191496428,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-22",
+      "source_id": "AR-DLV-SO-ACT-202607-C01-P02-01",
+      "amount_krw": 1069555771,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-22",
+      "source_id": "AR-DLV-SO-ACT-202607-C01-P03-01",
+      "amount_krw": 568086629,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-23",
+      "source_id": "AR-DLV-SO-ACT-202607-C02-P01-01",
+      "amount_krw": 895071325,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-23",
+      "source_id": "AR-DLV-SO-ACT-202607-C02-P02-01",
+      "amount_krw": 803256897,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-23",
+      "source_id": "AR-DLV-SO-ACT-202607-C02-P03-01",
+      "amount_krw": 426704232,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-09-24",
+      "source_id": "AP-PO-202609-M02-B",
+      "amount_krw": 2609820,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-25",
+      "source_id": "AP-PO-202607-M01-01",
+      "amount_krw": 242190000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-30",
+      "amount_krw": 815950620,
+      "kind": "operating",
+      "source_id": "HIST-2026-09-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-09-30",
+      "amount_krw": 1271159741,
+      "kind": "payroll",
+      "source_id": "HIST-2026-09-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-04",
+      "source_id": "AP-PO-202611-M03-01",
+      "amount_krw": 3644520,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-07",
+      "source_id": "AR-DLV-SO-ACT-202608-C04-P02-01",
+      "amount_krw": 472797838,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-07",
+      "source_id": "AR-DLV-SO-ACT-202608-C04-P03-01",
+      "amount_krw": 294874777,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-07",
+      "source_id": "AR-DLV-SO-ACT-202608-C05-P02-01",
+      "amount_krw": 310892604,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-07",
+      "source_id": "AR-DLV-SO-ACT-202608-C05-P03-01",
+      "amount_krw": 194029220,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-10",
+      "source_id": "AR-DLV-SO-ACT-202608-C03-P02-01",
+      "amount_krw": 570010415,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-10",
+      "source_id": "AR-DLV-SO-ACT-202608-C03-P03-01",
+      "amount_krw": 355464881,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-13",
+      "source_id": "AP-PO-202610-M02-01",
+      "amount_krw": 34425495,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-20",
+      "source_id": "AR-DLV-SO-ACT-202608-C03-P01-01",
+      "amount_krw": 648679599,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-20",
+      "source_id": "AR-DLV-SO-ACT-202608-C04-P01-01",
+      "amount_krw": 538405617,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-20",
+      "source_id": "AR-DLV-SO-ACT-202608-C05-P01-01",
+      "amount_krw": 353941179,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-23",
+      "source_id": "AR-DLV-SO-ACT-202608-C01-P02-01",
+      "amount_krw": 1008400357,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-23",
+      "source_id": "AR-DLV-SO-ACT-202608-C01-P03-01",
+      "amount_krw": 628929172,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-24",
+      "source_id": "AR-DLV-SO-ACT-202608-C02-P02-01",
+      "amount_krw": 621939847,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-24",
+      "source_id": "AR-DLV-SO-ACT-202608-C02-P03-01",
+      "amount_krw": 387770239,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-10-26",
+      "source_id": "AP-PO-202608-M01-01",
+      "amount_krw": 156840000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-31",
+      "source_id": "AP-PO-202612-M03-01",
+      "amount_krw": 453740,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-31",
+      "amount_krw": 862770038,
+      "kind": "operating",
+      "source_id": "HIST-2026-10-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-10-31",
+      "amount_krw": 1258969702,
+      "kind": "payroll",
+      "source_id": "HIST-2026-10-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-11-04",
+      "source_id": "AR-DLV-SO-ACT-202608-C01-P01-01",
+      "amount_krw": 1148125262,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-04",
+      "source_id": "AR-DLV-SO-ACT-202608-C02-P01-01",
+      "amount_krw": 708051524,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-07",
+      "source_id": "AR-DLV-SO-ACT-202609-C04-P03-01",
+      "amount_krw": 266033893,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-07",
+      "source_id": "AR-DLV-SO-ACT-202609-C05-P03-01",
+      "amount_krw": 199575325,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-10",
+      "source_id": "AR-DLV-SO-ACT-202609-C03-P03-01",
+      "amount_krw": 332501928,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-13",
+      "source_id": "AP-PO-202611-M02-01",
+      "amount_krw": 20500470,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-11-23",
+      "source_id": "AR-DLV-SO-ACT-202609-C01-P03-01",
+      "amount_krw": 686468354,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-23",
+      "source_id": "AR-DLV-SO-ACT-202609-C03-P01-01",
+      "amount_krw": 512830789,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-23",
+      "source_id": "AR-DLV-SO-ACT-202609-C04-P01-01",
+      "amount_krw": 410479228,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-23",
+      "source_id": "AR-DLV-SO-ACT-202609-C05-P01-01",
+      "amount_krw": 307727271,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-24",
+      "source_id": "AR-DLV-SO-ACT-202609-C02-P03-01",
+      "amount_krw": 431029910,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-26",
+      "source_id": "AP-PO-202609-M01-01",
+      "amount_krw": 114300000,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-11-26",
+      "source_id": "AR-DLV-SO-ACT-202609-C03-P02-01",
+      "amount_krw": 533313340,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-26",
+      "source_id": "AR-DLV-SO-ACT-202609-C04-P02-01",
+      "amount_krw": 426830600,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-26",
+      "source_id": "AR-DLV-SO-ACT-202609-C05-P02-01",
+      "amount_krw": 320039575,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-11-30",
+      "amount_krw": 1096401804,
+      "kind": "operating",
+      "source_id": "HIST-2026-11-operating",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-11-30",
+      "amount_krw": 1380060348,
+      "kind": "payroll",
+      "source_id": "HIST-2026-11-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-12-07",
+      "source_id": "AR-DLV-SO-ACT-202610-C04-P02-01",
+      "amount_krw": 474451453,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-07",
+      "source_id": "AR-DLV-SO-ACT-202610-C04-P03-01",
+      "amount_krw": 302871884,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-07",
+      "source_id": "AR-DLV-SO-ACT-202610-C05-P02-01",
+      "amount_krw": 345415886,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-07",
+      "source_id": "AR-DLV-SO-ACT-202610-C05-P03-01",
+      "amount_krw": 220683861,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-08",
+      "source_id": "AR-DLV-SO-ACT-202609-C01-P01-01",
+      "amount_krw": 476460972,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-08",
+      "source_id": "AR-DLV-SO-ACT-202609-C02-P01-01",
+      "amount_krw": 299146856,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-10",
+      "source_id": "AP-PO-202612-M02-01",
+      "amount_krw": 2552310,
+      "kind": "historical_supplier_payment",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-12-10",
+      "source_id": "AR-DLV-SO-ACT-202610-C03-P02-01",
+      "amount_krw": 520174803,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-10",
+      "source_id": "AR-DLV-SO-ACT-202610-C03-P03-01",
+      "amount_krw": 332129118,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-11",
+      "source_id": "AR-DLV-SO-ACT-202609-C01-P02-01",
+      "amount_krw": 495630209,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-11",
+      "source_id": "AR-DLV-SO-ACT-202609-C02-P02-01",
+      "amount_krw": 311173737,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-11",
+      "source_id": "AR-DLV-SO-ACT-202610-C03-P01-01",
+      "amount_krw": 747504885,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-11",
+      "source_id": "AR-DLV-SO-ACT-202610-C04-P01-01",
+      "amount_krw": 681764699,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-11",
+      "source_id": "AR-DLV-SO-ACT-202610-C05-P01-01",
+      "amount_krw": 496638007,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-15",
+      "source_id": "AR-DLV-SO-BOOK-JUL-C01-UPLIFT-P01",
+      "amount_krw": 204300000,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C01-P01-01",
+      "amount_krw": 653987338,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C01-P02-01",
+      "amount_krw": 454854536,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C01-P03-01",
+      "amount_krw": 290542459,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C02-P01-01",
+      "amount_krw": 383176982,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C02-P02-01",
+      "amount_krw": 266627049,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "AR-DLV-SO-ACT-202610-C02-P03-01",
+      "amount_krw": 170226853,
+      "kind": "historical_receivable_collection",
+      "direction": "inflow"
+    },
+    {
+      "date": "2026-12-17",
+      "amount_krw": 782034197,
+      "kind": "december_mtd_payroll",
+      "source_id": "HIST-2026-12-mtd-payroll",
+      "direction": "outflow"
+    },
+    {
+      "date": "2026-12-17",
+      "source_id": "HIST-RAW-MATERIAL-RECONCILIATION",
+      "amount_krw": 31641386911,
+      "kind": "historical_raw_material_cost_reconciliation",
+      "direction": "outflow",
+      "basis": "2026-06~11 internal cost less detailed PO payments"
+    }
+  ],
+  "closing_balance_krw": 7490441038,
+  "note": "현금 원천이 내부 DB에 없어 초기 잔액·운영비 지급 시점은 명시적 시연 가정이며, 종가 잔액은 ledger 합산값."
+}

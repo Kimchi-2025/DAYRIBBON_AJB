@@ -49,7 +49,8 @@ def test_report_context_schema_and_dedicated_model_request(monkeypatch, tmp_path
     }
     result = validate_analysis(response, context)
     assert set(result) == {"executive_summary", "key_issues", "domain_diagnostics", "strategy_alternatives",
-                           "integrated_analysis", "outlook", "strategies", "evidence_and_limits"}
+                           "integrated_analysis", "outlook", "strategies", "evidence_and_limits",
+                           "report_chart_selections"}
     assert result["strategies"][0]["issue_ids"] == ["i1"]
     assert executive_analysis._normalize_scenario_references(
         ["all_planned"], {"cash_flow.confirmed", "inventory.all_planned"})[0] == ["inventory.all_planned"]
