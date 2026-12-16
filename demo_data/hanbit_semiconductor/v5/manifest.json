@@ -1422,28 +1422,28 @@
   "demo_mode_only": true,
   "files": {
     "finance.json": {
-      "sha256": "36878a570ef4c57ac186bfa82c0b5e1c2ae17918839895441004bdfdb583c46d",
-      "bytes": 113361
+      "sha256": "a33d4e9724c0494b0e3fbf2f7c0c144a1675230ecdefcc44c2aaca0b8245cb7e",
+      "bytes": 110193
     },
     "foreign_exposure.json": {
-      "sha256": "01ac28565adfb848450e8bfcd0d57b66fc84f82f9f46c81c147e33da23d18d68",
-      "bytes": 4627
+      "sha256": "bcffa4228f07397e5f2191729a0f37433c204bf78dd144027a9651a1757ba0e2",
+      "bytes": 4504
     },
     "people_capex.json": {
-      "sha256": "287fdf9c6b01e7037d4ea3331ba891920e969bf7b695d58cb68818fbf4cb233b",
-      "bytes": 15340
+      "sha256": "0d065dd963b7108ba008f1fa38ff01b85365a68fa94bc1126ddcf79122aaccca",
+      "bytes": 14878
     },
     "procurement.json": {
-      "sha256": "94c2c3e69dcdb7bcc2456295124982e945e791ef8b4b69e51987f16cb04f94c5",
-      "bytes": 97696
+      "sha256": "34da739d45d4daa44db50d6fd2d1e4f46ec91d738d9317a492099d69cc67f651",
+      "bytes": 94712
     },
     "production.json": {
-      "sha256": "7a5ee88ff60e558e3a6376512c518b488d1ff378111e63d28e57c7fd76e08008",
-      "bytes": 68828
+      "sha256": "5f02a86fe1cb552a154095c4fa745c98ed55a952edbcdc7f6ef15e107df9d477",
+      "bytes": 66690
     },
     "sales.json": {
-      "sha256": "1b0d5d4cfe735fbb9113b36b9b490a861ed1b35c1f10a2d97c3c22fdc6e20706",
-      "bytes": 126175
+      "sha256": "05482fb1cc797cc59055ecfe774e9f9575c19fb9137a74da054ff7c1947950e2",
+      "bytes": 122269
     }
   },
   "generated_data": true,
@@ -1466,7 +1466,7 @@
     "operating_profit_krw": 599458797,
     "revenue_krw": 9991019699
   },
-  "package_sha256": "e9eef93d4911575e69861f4301dfd1949ed64d2ccd1bf755915785c52f67a34c",
+  "package_sha256": "c6744b2b92e90cd786ece00f34080eaffb8002e3dddf55ce884b6c6aca0b691f",
   "period_policy": {
     "after_snapshot": "confirmed commitments and plans only; no future completed transactions",
     "completed_months": "2026-06 through 2026-11 only",
