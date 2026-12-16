@@ -170,6 +170,35 @@ class UnconfiguredERPProvider:
                                            None, "observed", "not_connected")}
 
 
+def _erp_availability_sources():
+    """분석 설정 화면용 ERP 영역 상태. 행 데이터는 읽지 않고 capabilities만 확인한다."""
+    try:
+        from .erp_api_provider import ExternalERPProvider, external_erp_configured
+        if not external_erp_configured():
+            return UnconfiguredERPProvider().availability()
+        provider = ExternalERPProvider()
+        capabilities = provider.capabilities_only()
+        grouped = {key: [] for key in DATA_AREAS}
+        for meta in (capabilities.get("datasets") or {}).values():
+            if meta.get("area") in grouped:
+                grouped[meta["area"]].append(meta.get("status"))
+        rows = []
+        for area_key, area in DATA_AREAS.items():
+            statuses = grouped.get(area_key) or []
+            if not statuses or all(item == "unsupported" for item in statuses):
+                status = "unsupported"
+            elif any(item == "partial" for item in statuses) or "unsupported" in statuses:
+                status = "partial"
+            elif any(item == "available" for item in statuses):
+                status = "available"
+            else:
+                status = "unavailable"
+            rows.append(data_metadata("ERP", area, "external_erp", capabilities.get("generated_data"), "observed", status, source_ref=area_key) | {"area_key": area_key})
+        return rows
+    except Exception:
+        return [data_metadata("ERP", "ERP 연결", "external_erp", None, "observed", "error") | {"area_key": "connection"}]
+
+
 class DemoERPProvider:
     """주입된 시연 레코드만 반환하며 생성 여부를 항상 표시하는 provider."""
 
@@ -318,5 +347,5 @@ def build_analysis_context(db: Session, company_id: int):
             if key in TEMPLATES[template_settings["template_id"]]["kpis"]
         ],
         "data_sources": _internal_sources(db, company, company_id) + _external_sources(db, company_id)
-                        + UnconfiguredERPProvider().availability(),
+                        + _erp_availability_sources(),
     }

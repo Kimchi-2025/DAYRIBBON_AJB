@@ -19,6 +19,8 @@ os.environ["NEWS_COLLECT_ENABLED"] = "0"
 os.environ["GDELT_ENABLED"] = "0"
 # 실제 국세청 API 호출 방지 — 테스트는 모의 검증으로 대체하고 키는 비운다
 os.environ["NTS_API_KEY"] = ""
+# 기존 테스트는 v4 데모 fallback을 검증한다. 실제 ERP 연동은 전용 mock 테스트에서만 활성화한다.
+os.environ["ERP_API_ENABLED"] = "0"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

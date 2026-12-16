@@ -1370,3 +1370,9 @@
 - 보류 과제는 TiDB 영구 저장, ERP v5, 추가 위험 알림, RAG, Tool Calling, PDF·이메일, 성과 자동 평가, 신규 AI 분석의 추천 시뮬레이션 조건 실제 검증이다.
 - 통합 커밋 `964ef31`의 [첫 GitHub Actions 실행](https://github.com/tjdrms8353-spec/final-project/actions/runs/48226805686)에서 프런트엔드 빌드는 통과했다. 백엔드는 앞선 파이프라인 테스트와 중복 방지 테스트가 같은 기업·기준월의 알림을 공유해 1건 실패했다(237건 통과, 6건 건너뜀). 중복 방지 테스트에 독립 기업을 사용하고 기존 건수·등급 변경·확인 상태 검증을 유지했다. 관련 테스트 2건이 로컬에서 통과했다.
 - CI 수정 커밋 `9c3b629`을 개인 브랜치와 `develop`에 반영했다. GitHub Actions에서 전체 백엔드 pytest 238건 통과·6건 건너뜀과 프런트엔드 빌드 통과를 확인했다. [GitHub Actions 실행 결과](https://github.com/tjdrms8353-spec/final-project/actions/runs/48227059971)
+
+## 2026-12-10 — 실제 ERP 읽기 전용 API 연동
+- 서버 측 환경변수 기반 실제 ERP Provider를 추가하고 기존 v4 데모 fallback을 유지했다.
+- 실제 응답 32종 dataset 상태를 summary의 `erp_integration`에 반영했다(available 6, partial 7, unsupported 19).
+- 부분 지원 제한(주문잔량 상한 추정, 납품 라인/수량 미확보, 채무 상한 추정)과 미지원 영역을 분석 결과 limitations/status로 표시했다.
+- 검증: 대상 pytest 19 passed. 실제 로컬 ERP API 연동 summary 200, snapshot 2026-12-10, 토큰 미노출 확인.

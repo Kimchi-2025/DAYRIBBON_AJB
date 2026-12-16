@@ -76,6 +76,17 @@ DART_API_KEY = os.getenv("DART_API_KEY", "")      # DART 전자공시 (미구현
 NEWS_API_KEY = os.getenv("NEWS_API_KEY", "")      # 뉴스 검색 API (RSS 수집에는 불필요)
 FINANCE_API_BASE_URL = os.getenv("FINANCE_API_BASE_URL", "http://127.0.0.1:8002").rstrip("/")
 
+# 실제 ERP 읽기 전용 연동 (로컬 개발용). 토큰은 서버 환경변수에만 둔다.
+ERP_API_ENABLED = os.getenv("ERP_API_ENABLED", "0") == "1"
+ERP_API_BASE_URL = os.getenv("ERP_API_BASE_URL", "").rstrip("/")
+ERP_API_TOKEN = os.getenv("ERP_API_TOKEN", "")
+ERP_API_COMPANY_ID = os.getenv("ERP_API_COMPANY_ID", "")
+ERP_API_TIMEOUT_SEC = int(os.getenv("ERP_API_TIMEOUT_SEC", "10"))
+# ERP 스냅샷 TTL은 서버에서 600초. 클라이언트는 더 짧게 재확인한다.
+ERP_API_SNAPSHOT_REFRESH_SEC = int(os.getenv("ERP_API_SNAPSHOT_REFRESH_SEC", "300"))
+# 실제 ERP가 설정됐는데 실패했을 때 v4 데모로 대체할지 여부. 기본은 대체하지 않음.
+ERP_API_FALLBACK_DEMO = os.getenv("ERP_API_FALLBACK_DEMO", "0") == "1"
+
 # 수집 주기·타임아웃
 COLLECT_INTERVAL_SEC = int(os.getenv("COLLECT_INTERVAL_SEC", str(6 * 3600)))
 COLLECT_TIMEOUT_SEC = int(os.getenv("COLLECT_TIMEOUT_SEC", "15"))
