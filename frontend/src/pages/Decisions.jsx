@@ -1,7 +1,8 @@
 ﻿import React, { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api, fmtDate, fmtNum } from '../api'
 import { useAuth } from '../auth'
+import { clearDraft, clearFormDraft, decisionDraftFrom, loadDraft, loadFormDraft, pendingDrafts, saveDraft, saveFormDraft } from '../agendaDraft'
 import { Badge, Card, EmptyState, ErrorBox, Loading } from '../components/ui'
 
 const options = { 수용: '채택', 보류: '보류', 미수용: '기각' }
@@ -89,14 +90,19 @@ function References({ context }) {
   </div>
 }
 
-function DecisionForm({ requested, manual, onCancel, onSave }) {
+function DecisionForm({ requested, manual, draft, existing, companyId, onCancel, onSave }) {
   const [query, setQuery] = useState(requested)
   const [analyses, setAnalyses] = useState([])
   const [context, setContext] = useState(null)
   const [checking, setChecking] = useState(Boolean(requested))
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ title: '', decision: '', reason: '', assignee: '', due_date: '', execution_plan: '' })
+  const draftMeetingId = draft?.links?.meeting_id || Number(new URLSearchParams(requested || '').get('meeting_id')) || null
+  const [form, setForm] = useState(() => ({ title: '', decision: '', reason: '', assignee: '', due_date: '',
+    execution_plan: '', status: '검토 대기',
+    // 이전에 작성하다 나간 폼 내용이 있으면 안건 초안 위에 그대로 복원한다.
+    ...(loadFormDraft(companyId, draftMeetingId) || {}) }))
   const [saving, setSaving] = useState(false)
+  const [registerActions, setRegisterActions] = useState(true)
   useEffect(() => {
     if (manual) api('/api/analysis').then(data => setAnalyses(data.items || [])).catch(e => setError(e.message))
   }, [manual])
@@ -109,24 +115,61 @@ function DecisionForm({ requested, manual, onCancel, onSave }) {
     api('/api/decisions/context?' + query, { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return
       setContext(data)
+      const restored = loadFormDraft(companyId, draftMeetingId)
       if (data.strategy) {
         const { name, department, actions, timing } = data.strategy
         setForm(previous => ({ ...previous, title: (name || '').slice(0, 300),
           assignee: (department || '').slice(0, 100), execution_plan: [...(actions || []), timing].filter(Boolean).join('\n') }))
       }
+      // 회의실에서 넘어온 AI 안건 초안은 연결 전략 프리필 위에 덮어쓴다(CEO가 수정·확정).
+      if (draft) {
+        setForm(previous => ({ ...previous,
+          title: draft.title ?? previous.title, reason: draft.reason ?? previous.reason,
+          execution_plan: draft.execution_plan ?? previous.execution_plan,
+          assignee: draft.assignee || previous.assignee, due_date: draft.due_date || previous.due_date }))
+      }
+      // 다른 메뉴 이동 후 돌아온 경우 작성 중이던 폼 내용을 최우선 복원한다.
+      if (restored) setForm(previous => ({ ...previous, ...restored }))
     }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
       .finally(() => { if (!controller.signal.aborted) setChecking(false) })
     return () => controller.abort()
   }, [query])
-  const change = (name, value) => setForm(previous => ({ ...previous, [name]: value }))
+  const change = (name, value) => setForm(previous => {
+    const next = { ...previous, [name]: value }
+    if (draftMeetingId) saveFormDraft(companyId, draftMeetingId, next)
+    return next
+  })
   async function submit(e) {
     e.preventDefault()
     if (saving || checking || (query && !context)) return
+    const duplicate = draftMeetingId && (existing || []).some(d => d.meeting_id === draftMeetingId
+      && (d.title || '').trim() === form.title.trim())
+    if (duplicate && !window.confirm('같은 회의·같은 제목의 의사결정이 이미 등록되어 있습니다. 그래도 등록할까요?')) return
     setSaving(true); setError('')
     try {
       const saved = await api('/api/decisions', { method: 'POST',
-        body: { ...form, title: form.title.trim(), status: '진행 중', ...context?.links } })
-      onSave(saved)
+        body: { ...form, title: form.title.trim(), status: form.status || '검토 대기', ...context?.links } })
+      // 채택(수용)된 안건의 확인된 실행 사항만 후속 조치로 함께 등록한다.
+      const tasks = []
+      if (registerActions && form.decision === '수용' && draft?.actions?.length) {
+        for (const action of draft.actions.slice(0, 20)) {
+          try {
+            tasks.push(await api('/api/follow-ups', { method: 'POST', body: {
+              decision_id: saved.id, title: action.slice(0, 300), description: '',
+              assignee: form.assignee || '', due_date: form.due_date || '', status: '등록',
+              result: '', kpi: '', target: '' } }))
+          } catch { /* 개별 실패는 건너뛰고 나머지를 저장한다. */ }
+        }
+      }
+      if (draftMeetingId) {
+        // 초안은 삭제하지 않고 '등록 완료'로 표시한다 — 회의실에서 재등록되지 않고 원문도 보존된다.
+        const kept = loadDraft(companyId, draftMeetingId)
+        if (kept) saveDraft(companyId, draftMeetingId, { ...kept, pending_registration: false,
+          registered: true, registered_decision_id: saved.id })
+        else clearDraft(companyId, draftMeetingId)
+        clearFormDraft(companyId, draftMeetingId)
+      }
+      onSave(saved, tasks)
     } catch (e) { setError(e.message) } finally { setSaving(false) }
   }
   return <Card className="space-y-4 p-5">
@@ -142,12 +185,18 @@ function DecisionForm({ requested, manual, onCancel, onSave }) {
     <ErrorBox error={error}/>
     <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
       <Input label="결정 제목" name="title" value={form.title} change={change} required maxLength={300}/>
-      <label className="text-sm">최종 결정<select required className={field} value={form.decision} onChange={e => change('decision', e.target.value)}>
-        <option value="">결정을 선택하세요</option>{Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="text-sm">최종 결정<select className={field} value={form.decision} onChange={e => change('decision', e.target.value)}>
+        <option value="">미결정 · 안건만 등록(검토 대기)</option>
+        {Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      <label className="text-sm">처리 상태<select className={field} value={form.status} onChange={e => change('status', e.target.value)}>
+        {['검토 대기', '검토 중', '진행 중'].map(value => <option key={value}>{value}</option>)}</select></label>
       <Input label="결정 사유" name="reason" value={form.reason} change={change} multiline rows={2} required/>
       <Input label="실행 방안 및 조건" name="execution_plan" value={form.execution_plan} change={change} multiline rows={3}/>
       <Input label="담당 부서 또는 담당자" name="assignee" value={form.assignee} change={change} maxLength={100}/>
       <Input label="실행 기한" name="due_date" value={form.due_date} change={change} type="date"/>
+      {form.decision === '수용' && draft?.actions?.length > 0 && <label className="flex items-center gap-2 text-sm md:col-span-2">
+        <input type="checkbox" checked={registerActions} onChange={e => setRegisterActions(e.target.checked)}/>
+        안건의 실행 사항 {draft.actions.length}건을 후속 조치로 함께 등록</label>}
       <div><button className={primary} disabled={checking || saving || Boolean(query && !context) || !form.title.trim() || !form.reason.trim()}>결정 저장</button></div>
     </form>
   </Card>
@@ -243,8 +292,26 @@ function DecisionDetail({ decision, tasks, admin, canWrite, overdue, saveTask, s
       removeDecision(decision.id)
     } catch (e) { setError(e.message) } finally { setSaving(false) }
   }
+  async function updateDecisionValue(value) {
+    if (saving) return
+    if (value === '수용' && !window.confirm('이 안건을 채택할까요? 채택 후 실행 관리로 진행합니다.')) return
+    setSaving(true)
+    setError('')
+    try {
+      const saved = await api('/api/decisions/' + decision.id, { method: 'PATCH',
+        body: { decision: value || '' } })
+      if (saved) saveDecision(saved)
+    } catch (e) { setError(e.message) } finally { setSaving(false) }
+  }
   return <div className="space-y-4 border-t border-slate-100 px-4 pb-4 pt-3">
     {admin && <div className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2 text-sm">최종 결정
+        <select className="rounded-lg border border-slate-300 p-1.5" disabled={saving}
+          value={decision.decision || ''} onChange={e => updateDecisionValue(e.target.value)}>
+          <option value="">미결정</option>
+          {Object.entries(options).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
       <label className="flex items-center gap-2 text-sm">처리 상태
         <select className="rounded-lg border border-slate-300 p-1.5" disabled={saving} value={processingState(decision.status)}
           onChange={e => updateStatus(e.target.value)}>
@@ -277,6 +344,14 @@ export default function Decisions() {
   const admin = ['OWNER', 'ADMIN'].includes(user?.role)
   const canWrite = admin || user?.role === 'MEMBER'
   const [search, setSearch] = useSearchParams()
+  const location = useLocation()
+  const companyId = user?.company_id
+  const requestedMeetingId = Number(search.get('meeting_id')) || null
+  // 회의실에서 전달된 안건, 또는 로컬에 보관된 같은 회의의 안건 초안을 복원한다(AI 재호출 없음).
+  const storedAgenda = !location.state?.agendaDraft && requestedMeetingId
+    ? loadDraft(companyId, requestedMeetingId) : null
+  const agendaDraft = location.state?.agendaDraft
+    || (storedAgenda ? decisionDraftFrom(storedAgenda.draft, storedAgenda.links) : null)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -290,6 +365,18 @@ export default function Decisions() {
     api('/api/decisions', { signal: controller.signal }).then(setData)
       .catch(e => { if (!controller.signal.aborted) setError('의사결정 조회 실패 · ' + e.message) })
     return () => controller.abort()
+  }, [])
+
+  // 안건 등록 도중 다른 메뉴로 이동했다 돌아오면 등록 대기 초안의 폼을 다시 연다.
+  useEffect(() => {
+    if (requested || location.state?.agendaDraft) return
+    const [pending] = pendingDrafts(companyId)
+    if (!pending) return
+    const params = new URLSearchParams({ meeting_id: String(pending.links.meeting_id) })
+    if (pending.links.analysis_result_id) params.set('analysis_result_id', String(pending.links.analysis_result_id))
+    if (pending.links.strategy_id) params.set('strategy_id', pending.links.strategy_id)
+    if (pending.links.simulation_ids?.length === 1) params.set('simulation_id', String(pending.links.simulation_ids[0]))
+    setSearch(params, { replace: true })
   }, [])
 
   const today = koreaToday()
@@ -339,10 +426,12 @@ export default function Decisions() {
     </header>
     {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
     <ErrorBox error={error || (data && selection && !selected ? '의사결정 기록을 찾을 수 없습니다.' : '')}/>
-    {admin && data && (search.get('create') === '1' || requested) && <DecisionForm key={requested} requested={requested} manual={!requested}
-      onCancel={() => setSearch({})} onSave={d => {
-        saveDecision(d); setSearch({ tab: 'active', decision_id: String(d.id) }, { replace: true })
-        setMessage('의사결정을 저장했습니다.')
+    {admin && data && (search.get('create') === '1' || requested) && <DecisionForm key={requested} requested={requested} manual={!requested} draft={agendaDraft}
+      existing={items} companyId={companyId}
+      onCancel={() => setSearch({})} onSave={(d, tasks = []) => {
+        saveDecision(tasks.length ? { ...d, follow_ups: [...tasks, ...(d.follow_ups || [])] } : d)
+        setSearch({ tab: 'active', decision_id: String(d.id) }, { replace: true })
+        setMessage('의사결정을 저장했습니다.' + (tasks.length ? ` 후속 조치 ${tasks.length}건도 함께 등록했습니다.` : ''))
       }}/>}
     {standaloneEdit !== null && <Card className="p-4"><FollowUpForm key={standaloneEdit} decisionId={null}
       task={standalone.find(task => task.id === standaloneEdit)}

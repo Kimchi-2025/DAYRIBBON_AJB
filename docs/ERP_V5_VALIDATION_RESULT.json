@@ -1,0 +1,438 @@
+{
+  "analysis_basis": {
+    "snapshot": "2026-12-17",
+    "functions_as_of": "2026-12-17",
+    "presentation_date": "2026-12-18"
+  },
+  "provider": {
+    "metadata": {
+      "source": "ERP",
+      "provider": "demo_erp",
+      "generated_data": true,
+      "version": "5.0.0",
+      "erp_snapshot_as_of": "2026-12-17",
+      "snapshot_id": null,
+      "status": "available"
+    },
+    "accepts_2026_12_18": true,
+    "analysis_date_support": {
+      "2026-12-16": false,
+      "2026-12-17": true,
+      "2026-12-18": true,
+      "2026-12-19": false
+    },
+    "inventory_at_presentation_date": "supports"
+  },
+  "sales": {
+    "monthly_confirmed_contract_values": [
+      {
+        "month": "2026-06",
+        "currency": "KRW",
+        "amount": 9105429057.0
+      },
+      {
+        "month": "2026-07",
+        "currency": "KRW",
+        "amount": 9972266028.0
+      },
+      {
+        "month": "2026-08",
+        "currency": "KRW",
+        "amount": 9443567839.0
+      },
+      {
+        "month": "2026-09",
+        "currency": "KRW",
+        "amount": 9520081984.0
+      },
+      {
+        "month": "2026-10",
+        "currency": "KRW",
+        "amount": 9333352262.0
+      },
+      {
+        "month": "2026-11",
+        "currency": "KRW",
+        "amount": 9497915170.0
+      },
+      {
+        "month": "2026-12",
+        "currency": "KRW",
+        "amount": 7052520000.0
+      },
+      {
+        "month": "2026-12",
+        "currency": "USD",
+        "amount": 3604480.0
+      }
+    ],
+    "monthly_delivery_punctuality": [
+      {
+        "month": "2026-06",
+        "on_time": 15,
+        "late": 0,
+        "count": 15,
+        "percent": 100.0
+      },
+      {
+        "month": "2026-07",
+        "on_time": 15,
+        "late": 0,
+        "count": 15,
+        "percent": 100.0
+      },
+      {
+        "month": "2026-08",
+        "on_time": 10,
+        "late": 0,
+        "count": 10,
+        "percent": 100.0
+      },
+      {
+        "month": "2026-09",
+        "on_time": 5,
+        "late": 5,
+        "count": 10,
+        "percent": 50.0
+      },
+      {
+        "month": "2026-10",
+        "on_time": 10,
+        "late": 16,
+        "count": 26,
+        "percent": 38.46153846153847
+      },
+      {
+        "month": "2026-11",
+        "on_time": 15,
+        "late": 0,
+        "count": 15,
+        "percent": 100.0
+      },
+      {
+        "month": "2026-12",
+        "on_time": 9,
+        "late": 0,
+        "count": 9,
+        "percent": 100.0
+      }
+    ],
+    "delivery_on_time": {
+      "on_time": 79,
+      "late": 21,
+      "count": 100,
+      "percent": 79.0
+    }
+  },
+  "confirmed_backlog_by_currency": {
+    "KRW": 10039708465.896328,
+    "USD": 3248910.0
+  },
+  "production": {
+    "monthly": [
+      {
+        "month": "2026-06",
+        "unit": "ea",
+        "planned_qty": 32364.0,
+        "produced_qty": 30421.0,
+        "good_qty": 30058.0,
+        "defect_qty": 363.0,
+        "attainment_percent": 93.99641577060932,
+        "yield_percent": 98.80674534038987,
+        "defect_percent": 1.1932546596101377,
+        "quality_status": "available"
+      },
+      {
+        "month": "2026-07",
+        "unit": "ea",
+        "planned_qty": 32378.0,
+        "produced_qty": 30434.0,
+        "good_qty": 30069.0,
+        "defect_qty": 365.0,
+        "attainment_percent": 93.99592315769968,
+        "yield_percent": 98.80068344614575,
+        "defect_percent": 1.199316553854242,
+        "quality_status": "available"
+      },
+      {
+        "month": "2026-08",
+        "unit": "ea",
+        "planned_qty": 24215.0,
+        "produced_qty": 22253.0,
+        "good_qty": 21920.0,
+        "defect_qty": 333.0,
+        "attainment_percent": 91.89758414206071,
+        "yield_percent": 98.50357255201546,
+        "defect_percent": 1.4964274479845414,
+        "quality_status": "available"
+      },
+      {
+        "month": "2026-09",
+        "unit": "ea",
+        "planned_qty": 17207.0,
+        "produced_qty": 15208.0,
+        "good_qty": 14935.0,
+        "defect_qty": 273.0,
+        "attainment_percent": 88.38263497413843,
+        "yield_percent": 98.20489216201999,
+        "defect_percent": 1.7951078379800105,
+        "quality_status": "available"
+      },
+      {
+        "month": "2026-10",
+        "unit": "ea",
+        "planned_qty": 52044.0,
+        "produced_qty": 50482.0,
+        "good_qty": 49817.0,
+        "defect_qty": 665.0,
+        "attainment_percent": 96.9986934132657,
+        "yield_percent": 98.68269878372489,
+        "defect_percent": 1.3173012162751079,
+        "quality_status": "available"
+      },
+      {
+        "month": "2026-11",
+        "unit": "ea",
+        "planned_qty": 31911.0,
+        "produced_qty": 30952.0,
+        "good_qty": 30585.0,
+        "defect_qty": 367.0,
+        "attainment_percent": 96.99476669487011,
+        "yield_percent": 98.81429309899198,
+        "defect_percent": 1.1857069010080123,
+        "quality_status": "available"
+      }
+    ],
+    "latest_completed_month": "2026-11",
+    "products": [
+      {
+        "product_id": "P01",
+        "product_name": "파워 반도체 패키지",
+        "unit": "ea",
+        "period_from": "2026-06",
+        "period_to": "2026-11",
+        "planned_qty": 63506.0,
+        "produced_qty": 59267.0,
+        "good_qty": 58457.0,
+        "defect_qty": 810.0,
+        "rework_qty": 340.0,
+        "scrap_qty": 470.0,
+        "attainment_percent": 93.32504015368626,
+        "yield_percent": 98.63330352472708,
+        "defect_percent": 1.3666964752729174,
+        "quality_status": "available"
+      },
+      {
+        "product_id": "P02",
+        "product_name": "아날로그 IC 서브스트레이트",
+        "unit": "ea",
+        "period_from": "2026-06",
+        "period_to": "2026-11",
+        "planned_qty": 70878.0,
+        "produced_qty": 67554.0,
+        "good_qty": 66742.0,
+        "defect_qty": 812.0,
+        "rework_qty": 343.0,
+        "scrap_qty": 469.0,
+        "attainment_percent": 95.3102514179294,
+        "yield_percent": 98.79799863812653,
+        "defect_percent": 1.2020013618734642,
+        "quality_status": "available"
+      },
+      {
+        "product_id": "P03",
+        "product_name": "차량용 센서 모듈",
+        "unit": "ea",
+        "period_from": "2026-06",
+        "period_to": "2026-11",
+        "planned_qty": 55735.0,
+        "produced_qty": 52929.0,
+        "good_qty": 52185.0,
+        "defect_qty": 744.0,
+        "rework_qty": 313.0,
+        "scrap_qty": 431.0,
+        "attainment_percent": 94.9654615591639,
+        "yield_percent": 98.59434336564077,
+        "defect_percent": 1.405656634359236,
+        "quality_status": "available"
+      }
+    ],
+    "equipment_utilization_percent": 93.67237410071942
+  },
+  "inventory": [
+    {
+      "material_id": "M01",
+      "on_hand_qty": 54.0,
+      "reserved_qty": 2.245,
+      "available_qty": 51.755,
+      "safety_stock_qty": 20.0,
+      "confirmed": {
+        "first_shortage": null,
+        "maximum_shortage_qty": 0.0,
+        "purchase_required_qty": 0.0
+      },
+      "all_planned": {
+        "first_shortage": null,
+        "maximum_shortage_qty": 0.0,
+        "purchase_required_qty": 0.0
+      }
+    },
+    {
+      "material_id": "M02",
+      "on_hand_qty": 330.0,
+      "reserved_qty": 122.75,
+      "available_qty": 207.25,
+      "safety_stock_qty": 180.0,
+      "confirmed": {
+        "first_shortage": {
+          "date": "2027-01-01",
+          "shortage_qty": 67.15
+        },
+        "maximum_shortage_qty": 202.925,
+        "purchase_required_qty": 203.0
+      },
+      "all_planned": {
+        "first_shortage": {
+          "date": "2027-01-01",
+          "shortage_qty": 67.15
+        },
+        "maximum_shortage_qty": 1162.15,
+        "purchase_required_qty": 1163.0
+      }
+    },
+    {
+      "material_id": "M03",
+      "on_hand_qty": 390.0,
+      "reserved_qty": 49.1,
+      "available_qty": 340.9,
+      "safety_stock_qty": 90.0,
+      "confirmed": {
+        "first_shortage": null,
+        "maximum_shortage_qty": 0.0,
+        "purchase_required_qty": 0.0
+      },
+      "all_planned": {
+        "first_shortage": {
+          "date": "2027-02-26",
+          "shortage_qty": 13.1
+        },
+        "maximum_shortage_qty": 122.86,
+        "purchase_required_qty": 123.0
+      }
+    }
+  ],
+  "cash_13_week": {
+    "confirmed": {
+      "minimum_balance": 5553100257,
+      "first_cash_shortage": null,
+      "first_below_minimum": null,
+      "required_liquidity": 0
+    },
+    "base": {
+      "minimum_balance": -71791563,
+      "first_cash_shortage": "2027-02-26",
+      "first_below_minimum": "2027-02-26",
+      "required_liquidity": 1071791563.0
+    },
+    "investment": {
+      "minimum_balance": -521791563,
+      "first_cash_shortage": "2027-02-26",
+      "first_below_minimum": "2027-02-18",
+      "required_liquidity": 1521791563.0
+    }
+  },
+  "liquidity": {
+    "balance_sheet": {
+      "accounts_payable_krw": 725949000,
+      "accounts_receivable_krw": 15032105900,
+      "accrued_payroll_krw": 250000000,
+      "as_of": "2026-12-17",
+      "cash_krw": 7490441038,
+      "equity_krw": 33289247938,
+      "fixed_assets_net_krw": 12000000000,
+      "generated_data": true,
+      "inventory_value_krw": 1642650000.0,
+      "loan_principal_krw": 1800000000,
+      "other_accruals_krw": 100000000,
+      "total_assets_krw": 36165196938,
+      "total_liabilities_and_equity_krw": 36165196938
+    },
+    "loans": [
+      {
+        "loan_id": "LOAN-DEMO-V5-01",
+        "lender": "시연 은행 A",
+        "currency": "KRW",
+        "outstanding_principal": 1800000000,
+        "annual_rate_pct": 4.2,
+        "rate_type": "fixed_demo",
+        "rate_basis": "actual ERP loan contract",
+        "maturity_date": "2027-03-10",
+        "scheduled_principal": 1800000000.0,
+        "scheduled_interest": 13324932.0,
+        "schedules": [
+          {
+            "due_date": "2027-02-10",
+            "principal_due": 1200000000,
+            "interest_due": 11391781,
+            "currency": "KRW",
+            "status": "confirmed_schedule"
+          },
+          {
+            "due_date": "2027-03-10",
+            "principal_due": 600000000,
+            "interest_due": 1933151,
+            "currency": "KRW",
+            "status": "confirmed_schedule"
+          }
+        ]
+      }
+    ],
+    "debt_schedule": [
+      {
+        "currency": "KRW",
+        "due_date": "2027-02-10",
+        "interest_due": 11391781,
+        "loan_id": "LOAN-DEMO-V5-01",
+        "principal_after": 600000000,
+        "principal_before": 1800000000,
+        "principal_due": 1200000000,
+        "scenario_status": "confirmed_schedule",
+        "schedule_id": "DEBT-V5-2027-02"
+      },
+      {
+        "currency": "KRW",
+        "due_date": "2027-03-10",
+        "interest_due": 1933151,
+        "loan_id": "LOAN-DEMO-V5-01",
+        "principal_after": 0,
+        "principal_before": 600000000,
+        "principal_due": 600000000,
+        "scenario_status": "confirmed_schedule",
+        "schedule_id": "DEBT-V5-2027-03"
+      }
+    ],
+    "inventory_asset_krw": 1642650000.0
+  },
+  "foreign_exposure": [
+    {
+      "currency": "USD",
+      "confirmed_receivable": 355570.0,
+      "planned_receivable": 0.0,
+      "confirmed_unshipped_order": 3248910.0,
+      "planned_unshipped_order": 0.0,
+      "confirmed_payable": 160000.0,
+      "planned_payable": 0.0,
+      "confirmed_gross_net": 195570.0,
+      "planned_gross_net": 0.0,
+      "hedged_net": null
+    }
+  ],
+  "investment_incremental_cash_need_krw": 450000000,
+  "validation": {
+    "checks": 4440,
+    "failed": 0,
+    "passed": true,
+    "v4_comparison": "performed"
+  },
+  "failures": []
+}

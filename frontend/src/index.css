@@ -19,3 +19,12 @@ body { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+@media print {
+  aside, header, .no-print { display: none !important; }
+  body, #root { background: #fff !important; }
+  main { padding: 0 !important; overflow: visible !important; }
+  section, .rounded-xl, .rounded-lg { box-shadow: none !important; }
+  details[open] > * { display: revert; }
+  @page { margin: 14mm; }
+}

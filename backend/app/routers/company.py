@@ -192,8 +192,12 @@ def update_analysis_settings(body: CompanyAnalysisSettingsUpdate,
         raise HTTPException(422, f"지원하지 않는 목표 항목입니다: {', '.join(sorted(unknown))}")
     if unknown := set(risks) - set(RISK_DEFINITIONS):
         raise HTTPException(422, f"지원하지 않는 위험 기준입니다: {', '.join(sorted(unknown))}")
-    if unknown := set(prefs) - {"include_internal", "include_erp", "include_external", "allow_generated_data"}:
+    if unknown := set(prefs) - {"include_internal", "include_erp", "include_external", "allow_generated_data", "erp_source"}:
         raise HTTPException(422, f"지원하지 않는 데이터 설정입니다: {', '.join(sorted(unknown))}")
+    if "erp_source" in prefs and prefs["erp_source"] not in {"demo", "external"}:
+        raise HTTPException(422, "erp_source는 demo 또는 external이어야 합니다.")
+    if any(key != "erp_source" and not isinstance(value, bool) for key, value in prefs.items()):
+        raise HTTPException(422, "ERP 출처 외의 데이터 설정은 true/false여야 합니다.")
     for key, value in [*goals.items(), *risks.items()]:
         if value is not None and value < 0:
             raise HTTPException(422, f"{key}는 0 이상이어야 합니다.")

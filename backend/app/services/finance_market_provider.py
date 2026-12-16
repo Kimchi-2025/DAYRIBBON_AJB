@@ -3,26 +3,107 @@ from datetime import date, timedelta
 import httpx
 from functools import lru_cache
 from time import monotonic
+from collections import OrderedDict
 from copy import deepcopy
+from threading import Lock
 import json
 import re
 
+class _FinanceNotFound(Exception):
+    pass
+
+
 @lru_cache(maxsize=64)
+def _shared_get_success(url, params, timeout, bucket):
+    response = httpx.get(url, params=list(params), timeout=timeout)
+    if response.status_code == 404:
+        raise _FinanceNotFound()
+    response.raise_for_status()
+    return response.json()
+
+
 def _shared_get(url, params, timeout, bucket):
+    # lru_cache stores only successful JSON responses; failures remain retryable.
     try:
-        response = httpx.get(url, params=list(params), timeout=timeout)
-        if response.status_code == 404:
-            return None, "unavailable"
-        response.raise_for_status()
-        return response.json(), "available"
+        return _shared_get_success(url, params, timeout, bucket), "available"
+    except _FinanceNotFound:
+        return None, "unavailable"
     except httpx.TimeoutException:
         return None, "timeout"
     except (httpx.HTTPError, ValueError):
         return None, "error"
 
 
+_shared_get.cache_clear = _shared_get_success.cache_clear
+
+
 from ..config import FINANCE_API_BASE_URL
 import os
+
+
+class FinanceNewsError(Exception):
+    def __init__(self, status, detail):
+        self.status = status
+        self.detail = detail
+
+
+# JSON 바이트 기준으로 캐시 크기를 제한하고 분석 조회는 화면 캐시와 분리한다.
+_cache_lock = Lock()
+_industry_cache = OrderedDict()
+_analysis_cache = OrderedDict()
+_CACHE_ENTRIES = 32
+_CACHE_BYTES_PER_ENTRY = 256 * 1024
+_CLIENT_ERRORS = {400: "조회 조건이 올바르지 않습니다.",
+                  404: "요청한 Finance 자료를 찾을 수 없습니다.",
+                  422: "조회 조건 형식이 올바르지 않습니다."}
+
+
+def _read_news_json(base_url, path, params, timeout, ttl, cache, refresh=False):
+    if not base_url:
+        raise FinanceNewsError(503, "Finance 연결이 설정되지 않았습니다.")
+    key = (base_url, path, tuple(sorted(params.items())))
+    with _cache_lock:
+        now = monotonic()
+        cached = cache.get(key)
+        if cached and not refresh and cached[0] > now:
+            cache.move_to_end(key)
+            return json.loads(cached[1])
+        cache.pop(key, None)
+    try:
+        response = httpx.get(f"{base_url}/api/news-sns/industry-trends/{path}",
+                             params=params, timeout=timeout)
+        if response.status_code in _CLIENT_ERRORS:
+            raise FinanceNewsError(response.status_code, _CLIENT_ERRORS[response.status_code])
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Finance JSON object required")
+        if path == "news" and (
+            not isinstance(payload.get("groups"), list)
+            or len(payload["groups"]) > params["limit"]
+            or not {"has_more", "next_offset", "total_count", "page_count"} <= payload.keys()
+        ):
+            raise ValueError("Finance pagination contract required")
+        if path == "news/group-articles" and not isinstance(payload.get("articles"), list):
+            raise ValueError("Finance articles array required")
+        if path in {"disclosures", "policy"} and not isinstance(payload.get("items"), list):
+            raise ValueError("Finance items array required")
+        if path == "external-environment-analysis" and (
+            not isinstance(payload.get("events"), list)
+            or payload.get("status") in {"error", "timeout", "unavailable"}
+        ):
+            raise ValueError("Finance analysis result required")
+    except httpx.TimeoutException as exc:
+        raise FinanceNewsError(504, "Finance 조회 시간이 초과되었습니다.") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise FinanceNewsError(502, "Finance 응답을 가져오지 못했습니다.") from exc
+    if len(response.content) <= _CACHE_BYTES_PER_ENTRY:
+        with _cache_lock:
+            cache[key] = (monotonic() + ttl, response.content)
+            cache.move_to_end(key)
+            while len(cache) > _CACHE_ENTRIES:
+                cache.popitem(last=False)
+    return payload
 
 
 class FinanceMarketProvider:
@@ -59,7 +140,10 @@ class FinanceMarketProvider:
             return self._cache[key]
         try:
             result = deepcopy(_shared_get(f"{self.base_url}/api/finance/official-events/{path}", key[1], self.timeout, int(monotonic() // 60)))
-            self._cache[key] = result
+            if result[1] == "available":
+                if len(self._cache) >= 64:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[key] = result
             return result
         except httpx.TimeoutException:
             return None, "timeout"
@@ -70,27 +154,19 @@ class FinanceMarketProvider:
         """Read Finance's stored event analysis; never invokes its analysis pipeline."""
         params = {k: v for k, v in {"start": start, "end": end,
                                     "industry_id": industry_id, "event_id": event_id}.items() if v}
-        pairs = tuple(sorted(params.items()))
-        url = f"{self.base_url}/api/news-sns/industry-trends/external-environment-analysis"
         try:
-            result, status = _shared_get(url, pairs, self.timeout, int(monotonic() // 60))
-            if status != "available" or not isinstance(result, dict):
-                return {"status": status, "count": 0, "events": []}
+            result = _read_news_json(self.base_url, "external-environment-analysis",
+                                     params, self.timeout, 60, _analysis_cache)
             return {**result, "status": "available"}
-        except (httpx.HTTPError, ValueError):
-            return {"status": "error", "count": 0, "events": []}
+        except FinanceNewsError as exc:
+            status = {404: "unavailable", 504: "timeout"}.get(exc.status, "error")
+            return {"status": status, "count": 0, "events": []}
 
-    def read_industry_trends(self, section, params=None, latest=False):
-        allowed = {"disclosures", "policy", "news"}
-        if not latest and section not in allowed:
-            return None, "unavailable"
-        path = "industry-trends/latest" if latest else f"industry-trends/{section}"
-        pairs = tuple(sorted((params or {}).items()))
-        url = f"{self.base_url}/api/news-sns/{path}"
-        try:
-            return _shared_get(url, pairs, self.timeout, int(monotonic() // 60))
-        except (httpx.HTTPError, ValueError):
-            return None, "error"
+    def read_industry_trends(self, path, params, *, refresh=False):
+        timeout = 10 if path == "news/group-articles" else self.timeout
+        ttl = 30 if path in {"news", "news/group-articles"} else 60
+        return _read_news_json(self.base_url, path, params, timeout, ttl,
+                               _industry_cache, refresh)
 
     def catalog(self, as_of, company=None, resolve_history=True):
         # Avoid the unfiltered 1,845-series trade catalog; request only economic and industry metadata.

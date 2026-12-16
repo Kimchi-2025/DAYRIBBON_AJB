@@ -1371,8 +1371,252 @@
 - 통합 커밋 `964ef31`의 [첫 GitHub Actions 실행](https://github.com/tjdrms8353-spec/final-project/actions/runs/48226805686)에서 프런트엔드 빌드는 통과했다. 백엔드는 앞선 파이프라인 테스트와 중복 방지 테스트가 같은 기업·기준월의 알림을 공유해 1건 실패했다(237건 통과, 6건 건너뜀). 중복 방지 테스트에 독립 기업을 사용하고 기존 건수·등급 변경·확인 상태 검증을 유지했다. 관련 테스트 2건이 로컬에서 통과했다.
 - CI 수정 커밋 `9c3b629`을 개인 브랜치와 `develop`에 반영했다. GitHub Actions에서 전체 백엔드 pytest 238건 통과·6건 건너뜀과 프런트엔드 빌드 통과를 확인했다. [GitHub Actions 실행 결과](https://github.com/tjdrms8353-spec/final-project/actions/runs/48227059971)
 
+
+
 ## 2026-12-10 — 실제 ERP 읽기 전용 API 연동
 - 서버 측 환경변수 기반 실제 ERP Provider를 추가하고 기존 v4 데모 fallback을 유지했다.
-- 실제 응답 32종 dataset 상태를 summary의 `erp_integration`에 반영했다(available 6, partial 7, unsupported 19).
-- 부분 지원 제한(주문잔량 상한 추정, 납품 라인/수량 미확보, 채무 상한 추정)과 미지원 영역을 분석 결과 limitations/status로 표시했다.
+- 실제 응답 dataset 상태를 summary의 ERP 연동 메타데이터에 반영했다.
+- 부분 지원 제한과 미지원 영역을 분석 결과 limitations/status로 표시했다.
 - 검증: 대상 pytest 19 passed. 실제 로컬 ERP API 연동 summary 200, snapshot 2026-12-10, 토큰 미노출 확인.
+
+## 2026-12-10 — 뉴스·산업 동향 조회 개선
+
+- Finance b69cb29 명세에 맞춰 뉴스 그룹 페이지 조회, 서버 필터, 구성 기사 지연 조회를 적용했다.
+- 화면 조회 캐시와 기존 외부환경 분석 캐시를 분리하고, 빈 결과·미분석·통신 오류를 구분했다.
+- 모의 Finance 응답 기반 핵심 pytest 2건과 Vite 빌드가 통과했다. 빌드에서 500 kB 초과 청크 경고가 있었다. 운영 응답 시간·용량은 측정하지 않았다.
+
+## 2026-12-11 3-A. 기존 ERP Provider 및 기업 설정 구조 조사
+
+- 확정 정책과 일정: 개발 완료 기한은 2026-12-15, 발표일은 2026-12-18이다. 외부 ERP ON은 외부 ERP 데이터만, OFF는 내부 생성 ERP를 사용하며 v5 완료 전에는 v4를 유지한다. 외부 ERP 장애 시 내부 ERP로 대체하지 않고, 외부 ERP의 미지원 항목은 미확보로 처리한다. 두 모드 모두 기존 내부 경영 데이터와 Finance 데이터를 사용하며, 외부 ERP 응답의 generated_data 표시는 개발용 생성 데이터로 유지한다. 기업별 접근 권한 및 생성 데이터 허용 정책도 유지한다.
+- Provider 확인: `analysis_context.py`에 `ERPDataProvider` Protocol, `DemoERPProvider`, `UnconfiguredERPProvider`가 있다. 버전 고정 `VersionedDemoERPProvider`는 `demo_data/hanbit_semiconductor/v4`를 직접 읽으며 DB·사용자 권한, 기업 ID/이름, `include_erp`, `allow_generated_data`, `ERP_DEMO_ENABLED`를 검사한다. 이 Provider는 공통 Protocol과 호출 시그니처가 같지 않다.
+- 외부 API 상태: `final-project` 소스에는 `ExternalERPProvider`, 외부 ERP Base URL·토큰 설정, Final-project 기업 ID와 ERP workspace company_id 매핑, capabilities·snapshots/latest·areas 호출, snapshot_id 전달 및 외부 페이지네이션 처리가 없다. 기존 `docs/ERP_API_IMPLEMENTATION_RESULT.md`에는 별도 dayribbon 측 실제 `ExternalERPProvider` 종단 간 검증과 API의 available 5·partial 9·unsupported 18 분류가 기록되어 있다. 이를 final-project 구현으로 간주하지 않는다. 외부 API의 개발용 데이터는 generated_data=true로 취급해야 한다.
+- 설정 저장: Settings 화면은 `include_erp`, `allow_generated_data`를 포함한 분석 데이터 범위 설정을 제공한다. `CompanyAnalysisSettings.data_preferences` JSON과 기업 분석 설정 API가 이를 기업별로 저장한다. 전용 외부 ERP 선택값은 아직 없고, `include_erp`는 데이터 포함 여부이므로 ON/OFF 공급자 선택으로 재해석하지 않는 편이 안전하다. 기존 JSON에 `erp_source` 등 선택값을 추가하고 API 허용 키·기본값·화면을 갱신하면 DB 컬럼 변경이나 Alembic 마이그레이션은 필요하지 않다.
+- 분석 의존성 및 보호: `management_analysis.py`는 현재 v4 Provider를 직접 생성하고 manifest 기준일과 요청 기준일이 같을 때만 현금흐름·수주·운영 계산을 수행한다. 결과 출처와 generated_data도 `demo_erp`/생성 데이터로 고정되어 있어 공급자 선택 및 메타데이터를 분리해야 한다. 재고 계산은 현재고·예약·가용·안전재고, BOM·생산계획·발주·입고 연결과 수량 일치를 요구한다. 주문 잔량·채권·채무의 누락값을 확정 수치로 대체하지 않도록 capabilities/area 상태와 필드 completeness를 계산 전에 검증하고, partial은 제한된 분석으로, unsupported는 unavailable로 차단해야 한다.
+- 내부 DB 재무 데이터와 Finance 외부환경 조회는 ERP 계산과 별도 경로로 유지된다. 분석 캐시 키는 기업 설정 JSON을 포함하지만 향후 ERP provider/cache에는 공급자, 외부 workspace 매핑, snapshot_id를 포함해야 한다. AI Context는 v4 manifest를 직접 참조하며 시뮬레이션도 v4 Provider를 직접 생성한다. 저장 분석 결과는 basis_date 및 source context/erp_snapshot_as_of를 보존하도록 모드 변경 시 재계산·덮어쓰기를 피해야 한다.
+- v5 준비: 현재 v4 경로와 manifest 기준일에 의존하는 호출부를 Provider 선택으로 분리해야 한다. v5 기준은 스냅샷 2026-12-17 업무 마감, 분석·발표일 2026-12-18, 실적 2026-06-01~2026-12-17, 완료 회계월 2026-11, 전망 2026-12-18~2027-03-18이다. 현재 계산은 요청 as_of와 ERP manifest as_of가 다르면 일부 ERP 분석을 중단하므로, 분석일과 ERP snapshot 기준일 및 전망 시작일을 별도 전달하는 최소 변경이 필요하다.
+- 현재 단계: 3-A 조사 및 본 진행 기록 완료. 이번 단계에서 애플리케이션 코드, DB, ERP v5 데이터는 변경·생성하지 않았고 테스트도 실행하지 않았다. 다음 단계에서 외부 공급자 선택, 설정 UI/API, 출처·부분지원 안전성 및 v5 날짜 분리를 구현 대상으로 삼는다.
+
+## 2026-12-11 3-B/3-C. 외부 ERP Provider 및 출처 전환
+
+- `CompanyAnalysisSettings.data_preferences.erp_source`에 `demo`/`external` 선택을 추가했다. 기본값은 기존 내부 ERP이며 DB 컬럼과 Alembic 변경은 없다. Settings에서 외부 ERP ON/OFF를 기업별로 저장하고, `include_erp` 및 `allow_generated_data`를 별도 정책으로 유지한다.
+- `ExternalERPProvider`는 Bearer 인증, 기업 ID 매핑, capabilities/latest snapshot/area 조회, snapshot ID 일치, 한도 있는 페이지 조회와 상태 검증을 수행한다. 오류 시 데모로 대체하지 않으며 외부 ERP 생성 데이터는 사용 허용 설정을 확인한다. capabilities의 `partial`/`unsupported` 레코드는 현재 분석 입력에서 제외하고 원천 상태 메타데이터로 표시한다.
+- 경영 분석, AI Context 및 시뮬레이션의 ERP 선택을 기업 설정으로 연결했다. 외부 출처에서는 현재 계산 엔진이 요구하는 완전성이 확인되지 않은 지표·시뮬레이션을 미확보로 둔다. 내부 재무 및 Finance 경로는 유지하고 분석·snapshot 기준일 및 provider/version/snapshot 출처 메타데이터를 분리했다. v4는 기존 기준일 일치 규칙을 유지하고 v5만 snapshot 이후 분석일을 허용한다. v5 데이터는 생성하지 않았다.
+- 최초 테스트에서 테스트 설정 누수와 v4 기준일 회귀를 발견해 테스트 설정을 원복하고 v4/v5 날짜 정책을 분리했다. ERP 관련 5개 테스트 모듈 11개 통과, Vite production build 통과, `git diff --check` 통과. 번들 크기 500 kB 경고는 기존 경고로 남았다.
+- 외부 ERP 운영 URL·토큰이 제공되지 않아 실제 API 종단 간 연결은 검증하지 않았다. DB·스키마 변경, 외부 API 호출, 실제 LLM 호출, 배포 및 push는 수행하지 않았다.
+
+
+## 2026-12-11 — 4-A/4-B/4-C 한빛세미텍 ERP v5 생성 및 검증
+
+- v4 구조로 demo_data/hanbit_semiconductor/v5에 32개 dataset, 926개 레코드와 manifest를 생성했다. v4 파일 해시 비교를 통과했고 v4는 수정하지 않았다.
+- 내부 6~11월 재무·제품·고객 집계를 읽기 전용으로 대사하고 12월 MTD와 13주 전망을 구성했다. 내부 매출·영업이익은 보존했다.
+- 별도 검증기에서 ID/참조, 금액·수량, BOM, 재고/완제품, 품질/설비, AR/AP, 현금, 대출, 내부 재무, 기간 구분을 확인했다. 4,417개 통과, 실패 0건. 기존 관리 함수의 주요 계산도 실행했다.
+- docs/ERP_V5_VALIDATION_PACKAGE.zip에 생성기·검증기·v4 생성 스크립트·관리 계산 모듈·v5 JSON/manifest·시나리오·결과·비식별 참조·보조 원장을 넣었다.
+- 당시 Provider 런타임 및 발표일 재고 검증은 남아 있었으나, 2026-12-14 이번 작업에서 v5 Provider 메타데이터·날짜 지원과 12월 18일 재고 계산을 검증했다.
+- DB 쓰기/마이그레이션, 외부 ERP/LLM 호출, push/배포는 없었다. 전체 pytest는 실행하지 않았다.
+
+## 2026-12-14 ERP v5 최종 오류 및 기준일 호환성
+- 기존 v5 데이터의 생산 원자재 사용일 오류 9건을 생산 기간 마감일로 정정했고 M02 과거 일별 잔액 최저값은 0 이상으로 검증했다.
+- KRW 매출채권에서 USD 잔액 355,570을 제외하고, USD 매출채권·미납품 확정 주문을 별도 외화 노출로 분류했다. USD 현금 이벤트 3건은 KRW 전망에서 제외했다.
+- 재고는 분석일과 당일/전일 스냅샷을 분리했다. 해당 범위만 허용하며 전망은 스냅샷 다음 날부터 91일로 계산한다. M02 계획 포함 최초 부족은 {'date': '2027-01-01', 'shortage_qty': 67.15}.
+- 독립 검증 4440건, 실패 0건; 선택 핵심 테스트 통과. 13주 현금 최소 잔액(확정/기본/투자): 5,553,100,257 / -71,791,563 / -521,791,563 KRW.
+- 기존 v4 데이터·미커밋 변경은 보존했으며 DB·마이그레이션·외부 API 호출은 수행하지 않았다.
+- 검증 ZIP의 데이터·계산 모듈·검증기·결과를 수정본으로 동기화했고 생성기는 변경하지 않았다.
+
+## 2026-12-14 — ERP v5 위험 알림 Phase 1 작업 중단 기록
+- 이번 단계에서 수정한 애플리케이션 파일은 없다. 기존 미커밋 변경을 되돌리거나 덮어쓰지 않았다.
+- 읽기 전용 확인: 작업 브랜치는 `final_AJB`. 기존 `VersionedDemoERPProvider`가 v5 manifest를 읽었으며 버전 `5.0.0`, 데이터셋 32개, Provider 영역 6개, 스냅샷 기준일 `2026-12-17`, 분석 기준일 `2026-12-18`을 확인했다.
+- 기존 `detect_risks`는 스케줄러 경로에서 호출되며 `_mk_alert`가 `risk:` 식별자로 중복을 갱신하고 같은 등급에서 읽음·확인 상태를 보존한다. 관리 분석은 `include_external=false`로 Finance 외부 호출 없이 실행 가능함을 확인했다.
+- 코드 통합, 로컬 `.env`의 v5 전환, 격리 DB 테스트는 중단 시점까지 수행하지 않았다. DB 쓰기·마이그레이션·LLM·외부 API·Git commit/push/배포도 없었다.
+- 다음 작업은 `backend/app/services/analysis_engine.py`의 `detect_risks` 및 `_mk_alert`에 기존 경영 분석의 현금·재고·확정 연체 위험을 연결하고, `backend/app/routers/alerts.py`의 신규 안정 식별자 날짜 표시를 확인하는 것부터 시작한다. 로컬 `.env`의 `ERP_DEMO_VERSION=v5` 설정 후 `backend/tests/test_erp_v5_risk_alerts.py`를 격리 SQLite와 기존 `backend/.venv`로 검증한다. 대시보드·보고서·AI 프롬프트는 범위 밖이다.
+
+## 2026-12-15 — ERP v5 위험 탐지·알림 센터 Phase 1
+- 로컬 `.env`에만 `ERP_DEMO_VERSION=v5`를 설정했다. 기본 코드값·운영 설정·`.env.example`은 변경하지 않았다. v5 원본과 기존 ERP 설정은 그대로 유지했다.
+- `backend/app/services/analysis_engine.py`: 기존 `detect_risks` 실행 경로에 `assess_risks`의 금리·재고 부담·재무 안정성 KPI와 v5 관리 분석 결과를 연결했다. `build_management_analysis(..., include_external=False)`를 사용해 Finance·LLM 호출 없이 계산한다. 스케줄 경로는 기존 주기를 존중하고 ERP 계산 재실행을 주기 내 캐시한다.
+- ERP 경보는 13주 현금 부족/최소 운영현금 미달을 하나로 통합하고, 안전재고·확정 수요 부족·확정 대비 계획 수요 추가 부족을 별도 식별한다. 확정 미수·미지급 연체는 통화별로 분리해 합산하며 계획 거래와 외화를 확정 원화 잔액으로 오인하지 않는다. 정상·미지원·오류 데이터는 알림을 만들지 않는다.
+- 기존 `RiskAlert`·`Notification`과 `risk_alert` 설정을 재사용한다. 안정 식별자로 같은 위험을 갱신하고 확인 상태를 보존한다. 등급 악화는 재알림, 개선은 기존 경보 갱신으로 처리한다. 이메일 큐 호출은 추가하지 않았다. `backend/app/routers/alerts.py`는 신규 안정 식별자에 잘못된 `basis_date`를 표시하지 않도록 보완했다.
+- 실제 v5 관리 분석 API를 임시 SQLite로 검증했다: 버전 5.0.0, 분석일 `2026-12-18`, 스냅샷 `2026-12-17`. 기존 검증 기준 현금 기본 시나리오 최저 잔액은 `-71,791,563원`(최초 음수 예상일 `2027-02-26`, 등급 위험), M02 확정 수요 최대 부족은 `202.925kg`(위험), 계획 포함 최초 부족은 `2027-01-01`의 `67.15kg`이다. 알림 메시지에 자재 ID가 누락되는 테스트 실패를 확인해 근거문에 ID를 추가했다.
+- `backend/tests/test_erp_v5_risk_alerts.py` 핵심 2개와 기존 알림 중복·목록 API 테스트 2개, 총 4개 통과(68개 경고; 주로 기존 datetime deprecation). `git diff --check` 통과, 줄바꿈 형식 경고만 있었다. DB 스키마 변경·기존 DB 쓰기·LLM·Finance 호출·전체 테스트는 없었다.
+- 최종 브랜치는 `final_AJB`; 원격 확인상 `origin/develop`보다 1커밋 뒤이며 병합하지 않았다. 기존 미커밋 ERP·뉴스·금융 변경을 보존했다. commit/push/배포는 하지 않았다.
+
+## 2026-12-15 — ERP v5 위험 탐지·알림 센터 Phase 1 최종 실행 검증 (Devin SWE2)
+
+- 로컬 백엔드를 기존 방식(`start-local.ps1`, `backend/.venv`, 포트 8000)으로 안전 재시작했다. 직전 기동 인스턴스(10:06 시작)는 `.env`의 `ERP_DEMO_VERSION=v5` 설정(10:46) 이전 프로세스라 v4를 서비스하고 있었다 — summary 응답 `version: 4.0.0`으로 확인 후 재기동(PID 6988).
+- 재시작 전 스케줄러 부작용을 확인했다: 수집기는 10:06 실행으로 다음 주기 ~16:06(로컬)까지 미도래, 발송 채널(Resend/SMTP/카카오) 미설정으로 `pending` 대기만, `LLM_MODEL` 미설정으로 규칙 기반 폴백, 2026-11 자동 월간 보고서·최근 분석(<24h) 존재로 중복 실행 없음. 키 필요 수집기(exim/ecos/fred/eia/dart)는 미실행 상태 유지.
+- 한빛세미텍(company_id=1) `data_preferences`: `include_erp=true`, `allow_generated_data=true`, `erp_source` 미지정(기본 `demo`) → `VersionedDemoERPProvider` v5 선택 확인.
+- `GET /api/management-analysis/summary?include_external=false&as_of=2026-12-18`: `version: 5.0.0`, 분석일 `2026-12-18`, 스냅샷 `2026-12-17`. 참고값과 일치 — 현금 기본 시나리오 최저 `-71,791,563원`·최초 부족 `2027-02-26`, M02 확정 최대 부족 `202.925kg`·최초 `2027-01-01`(67.15kg), 계획 포함 최대 `1162.15kg`, 확정 연체 채권 5건 `2,183,758,834 KRW`·채무 1건 `3,069,000 KRW`.
+- 스케줄러 실행 조건·주기: `AUTO_ANALYSIS_INTERVAL_SEC=120`초 틱마다 전 기업 `detect_risks(trigger="schedule")`; ERP 재계산은 `_ERP_SCAN_CACHE`로 동일 주기 내 1회 제한. 게이트: `!IS_PROD`, `ERP_DEMO_VERSION=v5`, `ERP_DEMO_ENABLED`, 기업 설정 `include_erp`+`allow_generated_data`+`erp_source=demo`.
+- 스케줄 경로 실측: 재시작 후 첫 틱(03:29:45 UTC)에서 RiskAlert 7건·Notification 7건 생성 — `risk:kpi:interest`(관심), `risk:erp:cash`(위험), M02 확정(위험), M02·M03 계획 추가(관심), `risk:erp:overdue:re:78bc8448`·`pa:78bc8448`(주의). 두 번째 틱·수동 `POST /api/analysis/run` 모두 `new_alerts: 0` — 안정 식별자로 갱신만 하고 읽음·확인 상태 보존.
+- `GET /api/alerts`에서 `risk:erp:`/`risk:kpi:` 식별자의 `basis_date`가 `null`로 반환됨을 확인(기간 미포함 식별자의 잘못된 기간 표시 방지 적용됨).
+- 위험 해소 시 처리(코드 기준): 동일 등급·개선은 기존 경보를 제자리 갱신, 악화는 신규 경보+재알림, **완전 해소 시 자동 종결 없음** — 기존 경보는 사용자 수동 확인까지 유지됨. ERP/KPI 외 기존 `risk:` 계열은 개선도 신규 경보가 생성됨(기존 동작, 미변경).
+- 브라우저 검증(localhost:5174): owner 원클릭 로그인 → `/app/alerts`에 신규 경보 7건 표시 확인. "관련 분석 열기" 클릭 시 `/app/simulation?kind=cash`로 이동 확인.
+- 부수 기록: 수동 분석 실행으로 규칙 기반 AnalysisResult 3건(엔진 `rule-based-demo`, trigger=manual)과 `경영 분석 완료`·`경영지표 변동` 알림 각 1건 생성 — 모두 기존 분석 실행 경로의 정상 쓰기이며 가짜 데이터 삽입은 아님. ERP 데이터·계산 코드·UI·운영 설정 미변경, commit/push 없음, `final_AJB` 유지.
+- 미검증: 완전 해소 후 경보 자동 종결 동작(구현 없음), 등급 악화 재알림의 실데이터 재현, 외부 ERP 실연결, 발송 채널 설정 후 이메일 실발송.
+
+## 2026-12-15 — ERP v5 경영 분석·AI 경영전략 연동 Phase 2
+
+- `backend/app/services/analysis_engine.py`: `_management_risk_candidates` 후보에 구조화 필드(`subject`, `expected_date`, `scenario`, `scenario_key`, `evidence`, `screen`)를 추가했다. 알림용 `title`/`message` 형식은 유지한다. `_detect_v5_erp_risks`는 관리 분석 결과에 첨부된 `detected_risks`를 재사용한다.
+- `backend/app/services/management_analysis.py`: `build_management_analysis` 결과에 `detected_risks`(동일 평가 함수 결과)를 첨부한다. 핵심 캐시에는 포함하지 않고 호출마다 최신 요약으로 계산한다.
+- `backend/app/services/ai_analysis_context.py`: `detected_risks` evidence를 추가했다. 분석 기준일·ERP 스냅샷 기준일·등급·예상 발생일·시나리오 구분(확정/기본/계획)·근거를 전달하며, 평가는 알림 읽음·확인 상태와 무관한 최신 평가다. 비활성 ERP 출처는 `unavailable`로 표시한다. `CONTEXT_VERSION`을 `7-5-A.3`으로 올렸다.
+- `frontend/src/pages/Dashboard.jsx`: `issueList`의 현금·자재 위험 판단을 백엔드 `detected_risks`로 대체해 알림 센터와 등급·날짜·근거를 일치시켰다. 영업이익률·생산 달성률 목표 비교 항목은 기존 방식을 유지한다. 브리핑 현금 카드는 `risk:erp:cash` + `base` 시나리오 조건으로 연결했다.
+- KPI 분석 요약(`Kpi.jsx`)은 동일 `summary`의 같은 계산값을 표시해 별도 수정 없이 일관성을 확인했다. 전략 회의는 저장된 Context 스냅샷의 evidence를 재사용하므로 신규 `detected_risks`가 자동 포함된다.
+- 검증: `test_erp_v5_risk_alerts.py`·`test_ai_analysis_context.py` 3건, `test_api.py`·`test_phase_c.py` 등 77건 통과. `test_erp_dashboard_snapshot`·`test_management_operations` 2건은 v4 고정값 단언으로 `ERP_DEMO_VERSION=v5` 환경에서 기존에도 실패하며 `v4` 지정 시 통과를 확인했다. `tmp_path` 권한 ERROR 2건은 Windows 임시 디렉터리 권한 문제다. Vite 빌드(dist-verify) 통과.
+- 실제 LLM 호출·외부 API·DB 스키마 변경·commit/push는 수행하지 않았다. `final_AJB` 유지.
+
+## 2026-12-15 — Finance 뉴스 그룹화 결과 AI 활용 최적화 Phase 3
+
+- `backend/app/services/ai_analysis_context.py`: Finance 사건 전달을 `이벤트 전체 복사`에서 그룹 요약 중심 슬림 구조로 변경했다. `representative_article`/`source_details`의 기사 스니펫, `input_hash`/`metadata_hash`/`analysis_schema_version`/`status`/`source_details` 필드를 제외하고 사건 ID·제목·날짜·날짜 근거·대표 출처·출처 ID·분석 기간·구조화 분석(관측 사실·개체·산업·영향 경로·위험/기회·미확정 항목)을 유지한다.
+- 동일 `event_id` 중복과 분석 기준일 이후 사건을 제외하고, 기업 프로필 키워드(제품·원자재·주요 고객·관심 분야·위험 관심사)와 템플릿 산업 영역의 direct/indirect 산업 관계로 단순 tier(0~2)를 부여해 관련성·공식 발표 우선 순으로 정렬한다. 점수 산식이나 기업·제목 하드코딩은 없다.
+- 고정 개수 대신 `FINANCE_EVENT_BUDGET_BYTES = 96KiB` 직렬화 바이트 예산으로 선택을 제한한다. `value`에 `candidate_count`·`count`·`dropped_count`·`selection_bytes`를 기록해 후보 수와 전달 수를 확인할 수 있다.
+- 실측(계약 샘플 22건): 후보 22건 → 선별 22건·누락 0건, 사건 직렬화 111,382 문자 → 71,474 문자(사건당 UTF-8 누적 94,759B ≤ 96KiB 예산). 스니펫·해시 제외로 약 36% 축소. tier 0에 삼성전자·SK하이닉스·HBM 등 프로필 일치 사건 우선 배치.
+- `backend/tests/test_ai_analysis_context.py`: 중복 제거·미래 사건 제외·슬림 필드·tier 선별·300건 대량 입력의 바이트 예산 제한과 관련 사건 우선 유지를 검증하는 fixture 테스트를 추가했다.
+- 검증: 신규·기존 4건 pytest 통과. 기존 Finance 조회 화면·API·저장 데이터·월간 보고서 구조는 변경하지 않았다. 실제 LLM 호출·외부 API 호출·Finance 프로젝트 수정·commit/push 없음. `final_AJB` 유지.
+
+## 2026-12-15 — CEO 월간 경영 보고서 개선 Phase 4
+
+- `backend/app/services/report_service.py`: 규칙 기반 월간 보고서에 `management` 블록을 추가했다. `_brief_from_summary`(순수 함수)가 `build_management_analysis` 결과에서 CEO 보고서용 압축본만 추출한다 — `detected_risks`(Phase 1·2), 12개월 재무 추세·영업이익 변동 기여도, 13주 현금 전망(확정/기본/투자 시나리오 주간 잔액·유출입·최저·최초 부족·추가 필요 유동성·최소 운영자금 기준), 월별 확정 수주·고객별 수주잔고·납기 준수율, 자재별 확정/계획 수요 부족 전망, 최근 완료월 생산 실적, 매출채권·매입채무 잔액, 기업 관련 외부 지표, Phase 3 선별 로직(`_select_finance_events`)을 재사용한 Finance 중요 사건. 각 항목은 status·as_of·period를 유지해 확정 실적과 기준일 시점 전망을 구분한다. `_management_brief`는 첫 활성 사용자로 분석을 조회하고 실패 시 None으로 보고서 생성을 막지 않는다.
+- `render_pdf`: 탐지된 경영 위험·13주 현금 전망(기본 시나리오)·주요 외부환경 사건 섹션을 추가했다. 기존 텍스트 출력 구조와 내보내기 경로는 유지한다.
+- `backend/app/services/report_editor.py`: Finance 슬림 이벤트의 `representative_source.url`에서 대표 기사 링크를 복원하도록 `_build_registries`의 출처 URL 추출을 보완했다(Phase 3 필드명 변경 호환). `CONTEXT_VERSION` 7-2-4.3, `PROMPT_VERSION` 7-2-4.4.
+- `backend/app/services/report_editor_system.md`: detected_risks 근거가 최신 ERP 평가 결과임을 명시하고 확정 실적과 전망·계획 시나리오 구분 지시를 추가했다.
+- `frontend/src/components/LegacyReportContent.jsx`: 규칙 기반 보고서를 CEO 핵심 요약+그래프 중심으로 재구성했다 — KPI 카드(현금 최저 전망·탐지 위험 수 포함), 탐지 위험 목록(등급 색상·예상일·시나리오), 월별 매출·영업이익 추세 차트(확정 실적), 13주 현금 잔액 전망 차트(최소 운영자금 기준선·시나리오 비교), 주간 유출입 차트, 월별 확정 수주·고객별 수주잔고, 자재 부족 표(확정/계획 구분), 생산 실적·채권채무 카드, 외부 지표·중요 사건 목록. 기존 뉴스·분석·알림·의사결정 목록은 하단 "등록 참고 자료"로 압축 유지하고 `management`가 없는 이전 보고서도 정상 렌더링한다.
+- `frontend/src/components/MonthlyReport.jsx`: AI 보고서 사건 카드의 원문 링크에 `representative_source.url` 대체 경로를 추가했다.
+- `backend/tests/test_report_brief.py`: 압축 추출의 필드 선택·시나리오 뷰·Finance 사건 선별(중복·미래 제외, 스니펫 제외)·결측 내성 fixture 테스트를 추가했다.
+- 검증: 신규 4건 + 기존 보고서 테스트 4건, 회귀 82건(test_erp_v5_risk_alerts·test_ai_analysis_context·test_api·test_phase_c·test_stability) 통과. 실제 데모 DB `build_report_content` 확인 — 현금 최저 -71,791,563원·최초 부족 2027-02-26, 위험 6건, 재무 추세 12개월, management 블록 약 45KB. 브라우저에서 신규 보고서 전 섹션(요약·차트·표)과 이전 보고서·AI 보고서 렌더링을 확인했다. vite build 통과, `git diff --check` 통과.
+- 이 PC에는 venv가 없어 AGENTS.md 규약대로 `C:\venvs\dayribbon`을 새로 만들고 테스트했다. `pytest-of-*`·`.pytest_cache` 쓰기 권한 거부는 기존 Windows 권한 문제와 동일해 TMP를 `C:\tmp-pytest`로 우회했다.
+- 미검증: 실제 LLM 호출 기반 AI 보고서 재생성 결과, Finance 사건이 확보된 환경에서의 중요 사건 카드 렌더링(현 환경은 0건으로 정상 생략), 월간 자동 발송 메일 본문. commit/push 없음, `final_AJB` 유지, 기존 미커밋 변경 보존.
+
+## 2026-12-15 — AI 경영 분석·월간 보고서 통합 Phase 5(수정)
+
+- 월간 경영 보고서 생성 경로를 단일화했다 — 저장된 완료 AI 경영 분석(`AnalysisResult` id)과 불변 Context 스냅샷의 chart/table/kpi/evidence registry를 고정 템플릿으로 편집하는 경로 하나만 노출한다. LLM을 호출하지 않는다.
+- `backend/app/services/report_editor.py`: `build_template_report`(순수 함수) — 저장된 분석의 `executive_summary`/`outlook`/`domain_diagnostics`/`strategies`/`strategy_alternatives`/`evidence_and_limits`를 고정 섹션(재무 및 수익성·영업 및 고객·구매 및 재고·생산 및 품질·현금흐름 및 유동성·외부 시장환경 + 요약·전략과 실행·분석 근거)에 매핑한다. `table:detected_risks`는 첫 섹션과 요약 `key_risks`에 반영한다. `generate_template_report`는 context_hash+template_version의 generation_hash로 동일 입력 재사용, `list_report_analyses`는 보고 월과 재무 대상 월이 일치하는 분석 후보를 반환한다. `TEMPLATE_VERSION=1.0`.
+- `backend/app/routers/reports.py`: `POST /api/reports/monthly` 신설(LLM 설정·외부 AI 허용 여부와 무관하게 저장 분석만으로 생성). `/ai/availability` 응답에 `monthly_ready`·`analysis_candidates`를 추가했다. 기존 `/generate`·`/ai/generate`·조회·PDF 경로는 그대로다.
+- `frontend/src/pages/Reports.jsx`: 단일 "월간 보고서 생성" 버튼(기반 분석 선택 가능), 선택 월 저장 보고서 드롭다운(최신 표기), 전체 저장 보고서 목록(최신 배지·유형·기간·생성일시·클릭 열기), "인쇄 / PDF 저장" 버튼, `monthly_management` 유형을 `MonthlyReport`로 렌더링.
+- `frontend/src/pages/AiAnalysis.jsx`: `GET /api/analysis?analysis_type=strategy` 이력에서 완료 분석(`details.analysis`+`report_schema_version`)을 골라 `analysis_result_id`로 읽기 전용 조회하는 "이전 분석 이력" 선택을 추가했다(LLM 재호출 없음). 기본 진입 시 최신 분석 자동 표시는 기존 동작 유지.
+- `frontend/src/index.css`: `@media print` — 사이드바·헤더·`.no-print` 컨트롤 숨김, 페이지 여백 지정. 브라우저 인쇄/Save as PDF로 웹 보고서(요약·차트·표) 출력.
+- 검증: 신규 `test_report_template.py` 6건 + 기존 보고서·context 테스트 합계 16건 통과. 실제 DB로 `generate_template_report` 실행 — 보고서 id 5 생성(6개 고정 섹션, 전시물 3/5/4/2/5/2건, 전략 4건·대안 2건), 동일 입력 재호출 시 `reused=True`로 같은 행 반환(덮어쓰기 없음). 브라우저(localhost:5173)에서 통합 보고서·차트·전체 목록·이력 선택 렌더링 확인. vite build 통과.
+- 누적 저장: 동일 월 다른 분석 기반 보고서는 별도 행으로 누적되고, 동일 분석+동일 템플릿 재생성은 기존 행을 재사용한다(기존 AI 보고서와 동일한 정책). 과거 보고서의 수치·그래프는 저장된 `report_context` 스냅샷에서 복원되어 최신 데이터로 대체되지 않는다.
+- 이전 서버 프로세스가 포트 8000을 점유해 구버전 코드가 응답하던 것을 발견·재시작으로 해결했다.
+- 미검증: 브라우저 실제 인쇄 미리보기의 페이지 잘림(스타일은 적용 확인), 다른 기간·다수 분석 후보가 있는 환경, 자동 월간 발송과 통합 보고서의 연계(기존 규칙 기반 발송 유지), 실제 LLM 호출 기반 AI 전문 보고서 재생성. commit/push 없음, `final_AJB` 유지, 기존 미커밋 변경 보존. 검증용 보고서 1건(id 5)은 정상 생성 경로로 만든 저장 데이터.
+
+## 2026-12-15 — Phase 5 최종 보완 (누적·AI 선택 그래프·AI 편집 경로 통합)
+
+- 누적 저장: `generate_monthly_ai_report`(구 `generate_template_report`)의 동일 입력 재사용을 90초 재시도 보호로 한정했다. 명시적 재생성은 동일 분석·동일 월이라도 별도 `Report` 행으로 누적되고 이전 보고서는 불변이다(실측: id 5 → id 6 신규, 직후 재호출은 id 6 재사용).
+- AI 선택 그래프 스키마: `executive_analysis.py`에 `ChartSelection`/`report_chart_selections`(최대 3건, evidence 이름 + 선택적 그래프 식별 + 선택 이유)를 추가하고 `executive_analysis_system.md`에 선택 규칙을 명시했다. 기존 저장 분석은 필드가 없어도 호환된다.
+- `report_editor.build_template_report`: 저장된 `report_chart_selections`를 registry 검증·중복 제거 후 최대 3개까지 해당 섹션에 "AI 선정" 전시물로 병합한다. 없으면 고정 필수 그래프만 표시한다.
+- **AI 호출 경로 통합(지시 변경 반영)**: 신규 월간 보고서 생성은 편집 AI를 1회 호출한다. `_edit_report_with_llm`이 context + `template_draft`(고정 필수 자료 배치본)를 전달하고, `validate_report`로 registry 참조를 검증한 뒤 `_enforce_fixed_template`이 고정 섹션 순서·제목·필수 전시물을 복원하고 AI 추가 선택을 유지한다. LLM 실패·검증 실패 시 저장하지 않고 예외를 전파한다.
+- `POST /api/reports/monthly`는 `allow_external_ai`와 LLM 설정을 요구하고 `ai/availability`의 `monthly_ready`도 동일 조건으로 변경했다.
+- 자동 월간 발송(`dispatch_monthly_reports`): 해당 월의 검증된 완료 AI 분석 + `allow_external_ai` 기업이면 통합 AI 경로를 사용하고, 없거나 실패하면 기존 규칙 기반 경로로 대체한다(중복 방지·발송 정책 유지).
+- `report_editor_system.md`: 고정 섹션 순서·template_draft의 필수 전시물 유지·AI 추가 선택 규칙을 명시했다.
+- 검증: pytest 57건 통과(test_report_template 신규 8건 포함 — 선택 병합·무효 evidence 무시·필수 복원·순서/제목 강제·스키마 필수 출력). mock LLM 실측: report id 7이 `generated_by: ai_editor_fixed_template`으로 저장, AI 문구·AI 선택 차트 유지 + 필수 그래프 복원 확인. 인쇄 스타일 에뮬레이션으로 메뉴·버튼 숨김과 차트·한글 출력 확인. vite build 통과.
+- 미검증: 실제 LLM 호출 품질(별도 최종 실행 단계), 실제 브라우저 인쇄 대화상자 출력물. commit/push 없음, `final_AJB` 유지. 검증 보고서 id 6·7은 정상 생성 경로의 저장 데이터.
+
+## 2026-12-15 — 긴급: ERP v5 기준일·그래프 누락 수정
+
+- 분석 #62의 빈 Context 원인: 기준일 2026-12-02는 ERP v5가 지원하지 않는 날짜였고 `assert_analysis_date`가 무력(무조건 None 반환)이라 빈 섹션으로 진행됐다. v5 유효일은 manifest 기준 스냅샷(2026-12-17)~분석일(2026-12-18).
+- 수정: Provider metadata에 `analysis_as_of_date` 노출, `management_analysis`의 기본 `as_of`를 권장 분석일로 변경, `POST /ai-analysis`에 기준일 사전 가드(지원 불가 날짜 400 + 유효일 안내), 저장 details에 `erp_source`(provider·version·snapshot·recommended) 기록, GET 응답에 `recommended_analysis_as_of` 포함.
+- Context 7-5-A.4: cash_flow evidence에 주간 잔액(`weekly`)·유출입(`weekly_flows`) 시리즈를 포함해 `chart:cash_flow:*` 6종이 Registry에 생성된다. 템플릿 현금 섹션에 기본/확정 주간 잔액 차트를 매핑했다.
+- 정상 Context(12-18) 실측: 차트 38·표 12(detected_risks·finance_event_analysis 포함), 현금 기본 시나리오 최저 -71,791,563원·최초 부족 2027-02-26, M02 확정 최대 부족 202.925kg, 섹션별 차트 재무1·영업3·구매2·생산1·현금4.
+- UI: AiAnalysis에 권장 분석일 안내(선택일 불일치 시 경고)·분석 기준일/재무 대상 기간/ERP 버전·스냅샷 레이블, 보고서 헤더에 보고 대상 기간·재무 실적 기간·분석 기준일·ERP 버전·스냅샷·외부 데이터 관측일·기반 분석 ID·생성 일시를 구분 표시.
+- 테스트: v4 데이터셋 기준으로 stale하던 9개 테스트를 v5 실측값으로 갱신하고 `report_chart_selections` 스키마 호환(필수 스키마 + 검증 시 누락 기본값 주입)을 정리했다. 전체 272건 통과, vite build 통과.
+- 검증: GET /ai-analysis → id 62, as_of 2026-12-02, recommended 2026-12-18 노출. POST as_of=2026-12-02 → 400 "유효한 분석 기준일: 2026-12-18"(LLM 미호출). 분석 #62·보고서 미변경.
+- 남은 문제: #62의 `erp_source`는 생성 이후 필드라 조회 시 null(신규 분석부터 기록). 실제 LLM 재분석·보고서 재생성은 별도 실행 단계. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-15 — AI 경영 분석 화면: 저장 registry 그래프 연결·표시 ID·이력 UX·KST
+
+- 분석 #66(기준일 2026-12-18, context 7-5-A.4) 실측 검증: 참고 수치 전부 일치 — 매출 9,991,019,699·영업이익 599,458,797·이익률 6.00%(전월 11.10%)·원화 신규 수주 9,497,915,170·생산 달성률 96.99%·기본 현금 최저 -71,791,563·투자 포함 -521,791,563·최초 부족 2027-02-26·동박 확정 최대 202.925kg(최초 2027-01-01 67.15kg)·전체 계획 1,162.15kg.
+- 원인: 화면에 그래프가 없었던 것은 데이터 부재가 아니라 GET 응답·프론트에 registry 연결이 없었기 때문. 스냅샷에는 registry 미저장(설계상 파일에는 evidence만 있음) — `_build_registries`로 결정론 복원.
+- `GET /ai-analysis`: 스냅샷에서 chart 44·table 13·evidence 13·kpi 6·finance_source registry와 `data_limitations`·`snapshot_as_of`·`erp_source`·`display_id`를 함께 반환(조회 시 LLM·관리분석 재호출 없음, 응답 ~452KB).
+- 표시 ID: `analysis_display_ids()` — KST 날짜+동일 날짜 생성 순번 `ANALYSIS-YYYYMMDD-Vnn`. DB 스키마 변경 없이 기존 결과까지 일관 부여(#66→V02, #62→V01). `/api/analysis` 목록에도 포함.
+- AiAnalysis.jsx: 기존 `RegistryExhibit`·`RegistryTable` 재사용 — 경영진 요약 AI 선정 그래프(`report_chart_selections`, chart 미지정 시 evidence 기본 매핑), 이슈별·분야별·위험/기회·전략 근거 그래프(evidence_ids·분야 키워드 매칭), 분야별 근거 표, 근거 탭에 evidence registry(상태·출처·기간·단위·원문 링크) + finance 사건 출처 + 탐지 위험 표 + 분석 한계. `material_issue`→'주요 경영 이슈' 등 enum 한국어화.
+- 이력 UX: '분석 이력' 드롭다운에 표시 ID·기준일·생성 시각·(최신)·(현재 조회 중), 동일 항목 재조회 방지, '최신 결과로' 버튼, 폭 확대.
+- 시간대: `fmtDateTime` — naive created_at은 UTC로 간주해 로컬(KST) 변환. #66 07:29 UTC → 16:29 KST 표시 확인.
+- Context 7-5-A.4: inventory 시나리오 `trajectory`를 compaction 유지 키에 추가(신규 스냅샷부터 자재 재고 전망 그래프 가능 — #66에는 원본 없음).
+- 검증: 실제 브라우저 — #66 조회 시 13개 Recharts 렌더(요약2·이슈 최대2·분야 최대3·위험/기회 각1), 근거 registry 표·표시 ID·KST 확인. pytest 관련 16건·vite build 통과.
+- 남은 문제: #66의 `report_chart_selections[].chart`가 비어 있어 evidence 기본 매핑 사용(신규 분석부터 chart 지정 기대). #66은 inventory trajectory 미포함이라 재고 전망 그래프 없음(재분석 필요). finance 이벤트 0건이라 원문 URL 없음. `납기 준수율` 범례가 '상세 항목'으로 표시되는 기존 데이터 라벨 한계. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — AI 종합 경영 분석 화면 Premium BI UI/UX 고도화
+
+- 목표: 분석 #66(ANALYSIS-20261215-V02)의 저장된 불변 스냅샷만으로 분야별 목적에 맞는 그래프·정보 계층을 구현(대시보드·월간 보고서 디자인/기능 변경 없음).
+- `frontend/src/components/dashboardCharts.jsx`(신규): 대시보드의 13주 현금흐름 영역 그래프·현금 요약·시나리오 버튼·12개월 매출/영업이익 복합 그래프·비용 도넛·수익성/집중도 가로 막대를 순수 표현 컴포넌트로 추출. `Dashboard.jsx`는 동일 컴포넌트를 사용하도록 교체(화면·데이터 조회 동일, 그라데이션 id만 컴포넌트별 고유화, 비용 항목 순서를 원재료·인건비·기타로 고정).
+- `frontend/src/components/analysisVisuals.jsx`(신규): 스냅샷 registry 기반 그래프 — 영업이익률 추이(목표선·미달 강조), 영업이익 변동 워터폴(시작+기여=종료 검증 실패 시 미표시), 월별 확정 수주·납품(KRW, 진행 월 구분, USD 분리), 거래처 집중도(매출 비중/채권 잔액 비중 전환), 제품별 수익성, 납기 준수율(목표선·건수 Tooltip), 원자재 부족량 비교(단위별 분리), 원자재 재고 전망(trajectory 있을 때), 생산계획 대비 실적, 제품별 달성률(100% 기준선), 수율 추이(목표선), 주간 현금 유입·유출(양방향), 매출채권 연령·고객별 연체, 외화 수취·지급 일정(통화별·미환산), 외부 지표 관측값 표.
+- `frontend/src/pages/AiAnalysis.jsx`·`AiAnalysis.css`(신규 CSS): 경영진 요약(네이비 요약+CEO 결정, KPI 6, 위험/기회, AI 선정 핵심 그래프), 이슈 카드(사실·영향·대응 시점·대응 방향 | 근거 그래프), 분야별 전체 폭 섹션(KPI·그래프·AI 분석·대응 방향, 분야 바로가기), 위험/기회, 전략(실행 단계·담당·시점·승인), 대안 비교표, 근거(한국어 지표명·원본 표 펼쳐보기). 이슈↔그래프는 이슈 유형 키워드+근거 evidence 일치로 매핑(특정 문장 하드코딩 없음), 근거 그래프가 없으면 빈 카드 미표시.
+- `backend/app/routers/management_analysis.py`: `GET /ai-analysis`가 스냅샷의 `goals`·`risk_thresholds`를 함께 반환(그래프 기준선이 분석 당시 설정을 사용). 테스트 `backend/tests/test_ai_analysis_snapshot_view.py` 추가.
+- 검증: pytest 관련 24건 통과(`--basetemp=backend/tmp-pytest/ui-run`, 기본 임시 폴더는 Windows 권한 거부), `vite build` 통과. Edge headless 1440·1920 실제 화면 확인 — #66 수치 일치(최저 현금 -0.72억/2027-02-26, 투자 포함 -5.22억·운영자금 미달 02-18, 동박 확정 202.925kg/계획 1,162.15kg, 영업이익률 6.00%·전월 대비 -5.1%p, 워터폴 10.59→5.99억), 이력 선택(#62) 정상, 대시보드 정상 렌더.
+- 신규 Context 검증: `GET /ai-context?as_of=2026-12-18`에 자재별 `trajectory`(확정 6점·계획 14점) 포함 확인, 동일 데이터로 재고 전망 그래프 렌더 확인(LLM 미호출).
+- 미완료·제한: #66에는 재고 trajectory·주별 자재 소요량·설비별 가동률·외부 지표 시계열·현금 일별 잔액(기본/확정/투자)이 저장되지 않아 해당 그래프는 누락 사유 표시(현금은 저장된 주간 말 잔액 사용). 재고 전망 그래프는 신규 AI 분석 생성 후 확인 필요. 제출용 hwpx 산출물·진행일지는 이번 작업에서 갱신하지 않음. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — CEO 월간 경영 보고서 Premium Executive Report (프레임 v2)
+
+- 생성 경로 유지·고도화: `POST /api/reports/monthly` → `generate_monthly_ai_report`가 신규 `services/ceo_report.py`로 위임(저장 분석 #/불변 스냅샷 → visual registry → 결정론적 초안 → 편집 AI 호출 → 스키마·참조·수치 검증 → 실패 시 수정 호출 1회 → 고정 프레임 정규화 → 저장). 조회·PDF 출력은 AI 미호출.
+- 신규 프롬프트 `ceo_report_system.md`(CEO 8대 질문·A~I 고정 프레임·이슈 3~5/결정 3~5 선별·그래프 선택 기준·정확성 규칙), 출력 스키마 v2(`CeoReportResult`: 종합 판단·구조화 이슈/기회/결정·요약 그래프·섹션 key_points·exhibit selection_reason·전략 승인/전제 조건). 기존 `report_editor_system.md`·v1 스키마·`/ai/generate` 경로는 하위 호환을 위해 유지.
+- Registry 계약: `visual_registry`(18종, `visual:*` ID, 분석 당시 table/chart registry에서만 판정·핵심 수치 facts 포함)를 report_context에 저장. 고정 필수 6종(매출·영업이익 복합, 영업이익률, 비용 구성, 수주·납품, 생산계획 대비 실적, 13주 현금흐름) + AI 상황별 선택. `build_report_context`에 분석 당시 `goals`·`risk_thresholds` 추가.
+- 검증: 존재·사용 가능 ID만 허용, 섹션 순서 고정, 이슈 중요도·전략 우선순위·전략명은 원본으로 덮어씀, 서술 수치는 분석·표·visual facts 값(억원 등 반올림 허용)과 대조 — 불일치 시 수정 호출, 그래도 실패하면 저장하지 않음.
+- 이력·식별: `REPORT-YYYYMMDD-Vnn`(KST 생성일+순번, 생성 이력 기준 불변) 표시 ID, 기반 `ANALYSIS-…` 표시 ID. 90초 재사용을 `request_id` 기반 중복 전송 방지로 교체 — 의도적 재생성은 같은 분석이어도 새 보고서로 누적. 자동 발송의 AI 실패 시 경고 로그 후 규칙 기반(AI 미사용)으로 대체(목록에 구분 표기).
+- 프론트: `components/CeoReport.jsx`·`CeoReport.css`(표지·A1~A6·B~G·H·I 문서형, 공통 그래프 `analysisVisuals`/`dashboardCharts` 재사용, 핵심 KPI 8종·스파크라인, 현금 시나리오 비교표(0원 회복 필요액 vs 최소 운영자금 확보 필요액)), `Reports.jsx` 이력 UI(표시 ID·대상 월·생성 일시·기반 분석·최신/현재 조회 중·최신 보고서로). 이전 형식 보고서는 기존 `MonthlyReport`로 표시. `analysisVisuals.ConcentrationVisual`에 선택적 `initialView` 추가(기본값 동일).
+- 인쇄/PDF: A4 세로, 900px 문서 0.74 축소, 섹션 머리말 분리 방지, 그래프·카드 페이지 분할 방지, 페이지 번호(n / N)·꼬리말, 메뉴·버튼 숨김, 인쇄본 A6는 상세 섹션 참조로 대체.
+- 실측: 분석 #66 기반 실제 LLM(gpt-6.2-sol/medium) 생성 2건 — 보고서 id 9(REPORT-20261216-V01, 130초, 1회 호출) · id 10(REPORT-20261216-V02, 135초, 1회 호출, 수치 검증 1차 통과). 같은 request_id 재전송 시 id 10 재사용(추가 호출 없음). 그래프 13개(섹션) + 요약 2개, AI 선택: 영업이익 워터폴·거래처 집중도·제품 수익성·원자재 부족량·제품별 달성률·주간 현금 유출입·외화 일정·외부 지표.
+- 검증: pytest 33건 통과(신규 `test_ceo_report.py` 7건 포함), `vite build` 통과. Edge headless 1440·1920 화면 확인, CDP print-to-PDF 15페이지 생성·래스터화 확인. AI 경영 분석 화면 정상.
+- 미완료: 인쇄본 15페이지(목표 10~13 대비 많음 — 이슈 5건·전략 5건 분량), 외부 사건·외부 시계열은 #66에 없어 자료 부족 표시만 검증, 새 분석(trajectory 포함) 기반 보고서의 재고 전망 그래프 미검증, 제출용 hwpx 산출물·진행일지 미갱신. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — 최종 정합성·위험 표현 개선 (대응 긴급도 공통 레이어)
+
+- 목표: 기존 분석 #66·보고서 #10의 원본 불변을 유지하면서 경영 중요도와 대응 긴급도를 분리 표시하고, AI 분석과 CEO 보고서가 동일 기준을 공유하도록 개선(디자인 재설계 없음, LLM 미호출).
+- `backend/app/services/response_priority.py`(신규): `assess_response_priority` — 저장된 스냅샷(tables·goals·thresholds·analysis)만으로 결정론적 평가 `{schema_version:"response_priority/1.0", basis, signals, metrics, kpis, issues, strategies}` 반환. 등급: 긴급 대응/우선 대응/집중 관리/관찰/정상/자료 부족. 신호 = 탐지 위험(현금·자재·연체 채권/채무) + 조건부 시나리오(전량 계획·투자 포함 — 우선 대응 상한) + FX 결제 시차 + 목표 미달률(≥15% 우선·≥2% 주의·>0% 관찰) + 집중도·외부 자료 상태. 자재 매칭은 고유명사 토큰만, 채권·채무 연체는 탐지일이 대응 기한이 아니므로 기한 미부여, 동일 등급 신호는 제목 일치로 기한 선택, 조건부 상한 이슈는 조건부 시나리오 기한 상속.
+- 배선(읽기 시점 파생): `GET /ai-analysis` 응답에 `response_priority` 추가, `GET /reports/{id}`·`POST /reports/monthly`는 `_with_response_priority`로 조회 시점 계산본을 content에 병합 — 기존 저장본 재작성 없음. 신규 보고서는 생성 시 `content.response_priority`에 함께 저장하고 편집 AI 입력(`llm_input`)에도 포함(등급 변경 권한은 AI에 없음).
+- `report_editor._build_registries`: 외부 지표 evidence에 `analysis_as_of` + 실제 `observation_period{from,to}`, finance_event_analysis에 `linked_event_count`와 "조회됨 · 연결 자료 없음" 구분, 탐지 위험 행은 "위험 평가 기준일"로 명시.
+- 프론트 공통(`analysisVisuals.jsx`): `PriorityPill`·`PRIORITY_RANK`·`PRIORITY_LEVELS`·`kpiPriority`(KPI명→지표 키 패턴 매핑, 등급 값은 백엔드만 사용)·`evidenceBasisLabel`(관측 기간·연결 상태 표기). 원자재 비교표의 정상 발주 열은 자재별 확정/계획 시나리오를 구분(확정 부족 없으면 "확정 수요 부족 없음 / 계획 기준일"). 현금 그래프 meta에 일별 요약 vs 주간 말 잔액 기준 차이 캡션.
+- `dashboardCharts.jsx` `RankingBars`: 채권 잔액 모드는 분모=원화 채권 잔액 합계·행 레이블 "채권 잔액 N억원"으로 수정, 매출 집중도 경고 기준(30%·3개월 집계)은 잔액 비중에 미적용을 명시.
+- `AiAnalysis.jsx/.css`: KPI 6카드에 등급 클래스(`ana-kpi--urgent` 등 6단계), 이슈·전략에 PriorityPill+기한, 근거 표에 관측 기간·연결 상태 표기.
+- `CeoReport.jsx/.css`: KPI 8카드에 `ceo-kpi--{level}`+등급 pill(영업이익 절대액도 이익률 지표에 매핑), A3 이슈·H 전략에 긴급도 pill+기한, I 근거 섹션에 관측 범위·연결 자료 없음 표기. 인쇄: `@media print` `.ceo-doc{zoom:.74}` + `Reports.jsx`에 인쇄 안내 문구.
+- #66·#10 실측(조회 시점 파생본): KPI — 매출 관찰·영업이익률 우선 대응·13주 최저 현금 긴급 대응·동박 부족 긴급 대응·신규 수주 집중 관리·생산달성률 집중 관리·수율/납기 정상. 이슈 I01 긴급·2027-02-26, I02 긴급·2027-01-01, I03 우선·2027-02-18, I04/I05 우선, I06 우선·2027-02-19, I07 집중 관리. 전략 S01 긴급·02-26, S02 긴급·01-01, S03 우선·02-18, S04/S05 우선, S06 우선·02-19. 현금 그래프 최초 선택 기본 전망 유지, 집중도 채권 잔액 전환·레이블 확인.
+- 검증: `backend/tests/test_response_priority.py` 신규 14건(일반화 fixture, 기업 특정 수치 하드코딩 없음) + 기존 관련 테스트 포함 28건 통과(`--basetemp` 지정 필요 — 기본 임시 폴더 Windows 권한 거부), `vite build` 통과. Edge headless CDP print-to-PDF 15페이지 재출력 — I 섹션 머리말 고아 해소, 채권 잔액 레이블·에폭시 계획 기준일·근거 목록 관측 기간/연결 상태 반영 확인, 브라우저 기본 머리글·바닥글은 `--no-pdf-header-footer` 상당(사용자 인쇄 설정 해제 안내 추가).
+- 즉시 적용 vs 신규부터: 조회 시점 파생(긴급도 표시·레이블·관측 기간 표기)은 기존 #66·#10에 즉시 적용. `content.response_priority` 저장·편집 AI 입력 포함은 신규 생성 보고서부터. 기존 AnalysisResult·Report 원본·수치·AI 편집 문장 불변.
+- 미완료·제한: 인쇄본 하단 여백(섹션 단위 페이지 분리의 구조적 여유)은 유지 — 디자인 프레임 변경 없이는 추가 축소 불가. 신규 AI 분석 기반 보고서의 `response_priority` 저장 경로는 생성 시점에만 검증 가능(LLM 호출 필요 — 이번 범위 밖). Finance 실데이터 연동 후 외부 사건·지표 관측일 표시 최종 확인 필요. 영업이익 절대액은 별도 목표가 없어 이익률 지표 등급을 공유. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — KPI 화면 상태 표시 통일 및 대응 기한 보정 (response_priority/1.1)
+
+- 목표: 경영 KPI 분석(/app/kpi) 분야별 카드의 상태 표현을 AI 경영 분석과 동일한 왼쪽 세로 색상선+pill로 통일하고, 위험 발생일(occurrence)과 실제 대응 기한(deadline)을 구분 표시. 기존 #66·#10 원본 불변, LLM 미호출.
+- `response_priority.py` 1.1: 모든 signals/metrics/issues/strategies에 `occurrence`(위험 발생 예정일)와 `deadline`(실제 대응 기한) 분리. 자재 기한은 정상 발주 필요일(저장 `procurement_timing` 우선, 없으면 `first_shortage − lead_days` 유도 — /summary에 발주 정보 미포함 대응). 현금 부족·투자 미달 등 기한이 스냅샷에 없는 위험은 이슈의 저장된 `response_timing`/`timing` 문구에서 명시 날짜만 추출(`_text_deadlines` — 근거 없는 기한 생성 금지). 기한 경과 시 `deadline_passed`, 확정 긴급 위험은 `respond_now=True`(수금·자금조달 등 발생 전 착수 필요). 기업별 `risk_thresholds.max_material_shortage_items` 신호 추가. 목표 미달률 2%/15% 등급 환산은 기업별 목표·방향(higher/lower) 판정 이후의 보조 기준으로 명시, 목표 미설정 지표는 '자료 부족'.
+- `tables_from_management_summary` 어댑터 신규 — 라이브 `/api/management-analysis/summary` 응답에도 `response_priority` 병합(설정 테이블의 숫자형 goals·thresholds 항목도 처리, 실패 시 None).
+- 프론트: `PriorityPill`이 "기한 N · 발생 M · 즉시(기한 경과)" 구분 표시. `Kpi.jsx` — 분야 카드에 `kpage-topic--{level}` 왼쪽 색상선+PriorityPill(도메인 내 최고 등급 지표 대표), '우선 확인할 경영 현황' 3개를 공통 등급 순으로 정렬+동일 표현. `Kpi.css` — 등급별 왼쪽 3px 선·pill 색상을 `ana-kpi`와 동일 팔레트로 통일, 상단 테두리 색 표시 제거(카드 배치·크기·레이아웃 유지).
+- 실측(#66·#10, 조회 시점 파생): 동박 — 기한 2026-11-27(경과)·발생 2027-01-01·즉시. 현금 — 발생 2027-02-26·즉시, 이슈 I01 기한 2027-02-10(저장된 대응 문구 날짜). 설비투자 — 발생 2027-02-18·I03 기한 2027-01-15(집행 전 의사결정). 외화 결제 — 기한·발생 2027-02-19. KPI 페이지 5개 카드 왼쪽 선 색상·pill 확인(재무/판매 우선, 구매·자금 긴급, 생산 집중 관리), 브리프 상위 3건 현금→동박→영업이익률 순.
+- 검증: `test_response_priority.py` 19건 포함 관련 테스트 28건 통과(`--basetemp` 지정), `vite build` 통과(7.04s), /app/kpi·/app/analysis 브라우저 확인, `/summary`·`/ai-analysis`·`/reports/10` API 응답 schema 1.1 확인.
+- 미완료·제한: 목표 미달률 보조 기준의 방향(higher/lower) 판정은 settings 구조에 방향 필드가 없어 지표별 고정 방향 사용. 외화 이슈의 '1월 자금계획' 대응 시점은 명시 날짜가 없어 지급일만 기한으로 표시. /summary 파생은 요청 시점 계산 — 저장 스냅샷 기반 분석 결과와 다른 기준일이면 수치가 다를 수 있음. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — 경영 업무 흐름 연동 확인 및 최소 보완 (회의실 안건 + 보고서 의사결정 반영)
+
+- 조사 결과 이미 연결된 기능(재개발 없음): 분석→회의실(`strategy_meetings.analysis_result_id/strategy_id` 검증), 회의 대화·이력(`strategy_messages`), 회의↔시뮬레이션(`meeting_simulations` 첨부+`run.inputs.meeting_id`+요약 카드+상세 링크), 회의/시뮬레이션→의사결정(`DecisionLink`→`/app/decisions?refs`→`/api/decisions/context` 일관성 검증+전략·시뮬레이션 요약 프리필), 의사결정→후속 조치(`follow_ups` CRUD·진행률·기한 초과 표시), 시뮬레이션 결과 채택(`Decision.simulation_id`+context 검증).
+- 신규(회의실 안건): `POST /api/strategy-meetings/{id}/decision-draft` + `strategy_meeting.draft_decision` — 회의 전체 대화·분석 Context·첨부 시뮬레이션 요약을 기존 LLM 경로(`_chat_completions`+`_log_call`, strict json_schema `MeetingDecisionDraft`)로 구조화. 출력: 안건명·경영 문제·제안 전략·실행 사항·예상 효과·전제 조건·주요 위험·담당·기한·근거 요약 + 참조 링크(분석·회의·전략·시뮬레이션 ID). 대화에 없는 담당·기한·정량 효과 생성 금지(프롬프트+due_date 형식 검증). 안건 생성만으로 Decision은 저장하지 않음.
+- 신규(회의실 UI): `StrategyMeetingRoom.jsx`에 '의사결정 안건 만들기' 버튼+`AgendaDraftPanel` 검토 패널(전 항목 수정 가능). '의사결정 등록으로 이동' → `/app/decisions?meeting_id=N` + `location.state.agendaDraft` → `Decisions.jsx` `DecisionForm`이 초안(제목·사유·실행방안·담당·기한)을 전략 프리필 위에 덮어 표시 — CEO가 최종 결정(채택/보류/기각)을 직접 선택해 기존 `POST /api/decisions`로 저장. 이후 채택→후속 조치는 기존 흐름 그대로.
+- 신규(보고서): `report_editor.build_report_context`에 `management_actions` 블록 — 대상 분석과 참조 ID로 연결된 같은 기업 의사결정만(분석 직접 연결·분석 회의·분석 시뮬레이션) 후속 조치·시뮬레이션 요약과 함께 스냅샷(생성 시각 명시, analysis_as_of와 구분). `ceo_report.llm_input`·`_allowed_numbers`에 포함 → Report.content.report_context에 그대로 보존. `ceo_report_system.md`에 실제 의사결정 반영 규칙 추가(수용=채택 vs 검토 중 구분, AI 추천 vs 실제 결정 구분, 시뮬레이션=계산된 예상 효과·후속 조치 result만 실제 성과, 임의 수치 생성 금지, A1/A3/A5/H/I 반영), PROMPT_VERSION ceo-2.1.
+- 알림센터 조사: Notification·RiskAlert는 analysis_engine 실행 시점에만 생성(risk/news/kpi/analysis_done/weekly) — 의사결정 기한·후속 조치 알림은 없음. 스케줄러·신규 ntype 필요한 신규 개발이라 보류(보고만).
+- 검증: 신규 테스트 2건(안건 생성 mock — 등록 미수행 확인, management_actions 스냅샷·llm_input·수치 허용 검증) 포함 관련 37건 통과, `vite build` 통과(6.47s). 브라우저로 회의실 버튼·/app/decisions?meeting_id 프리필 폼 확인. 실제 LLM 호출 없이 mock 검증 — 실제 안건 생성·보고서 반영 결과는 Finance 연동 이후 최종 확인 필요.
+- 보류(대규모 개발): 회의실→시뮬레이션 자동 전달(현재는 수동 링크+첨부로 충분), 실행 기한·위험 해소 알림(알림 생성 파이프라인 확장 필요), 독립 전략 실행 관리 시스템. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-18 — 경영 업무 흐름 최종 연동 및 사용성 보완 (연결성·복원·채택 구분)
+
+- 목표: AI 분석 → 회의실 → 시뮬레이션 → 안건 → 의사결정/후속 조치 → CEO 보고서 전체 흐름의 연결성·데이터 정확성·저장/복원 보완. 신규 기능이 아니라 기존 구조 재사용 위주. 분석 #66·회의 #10·시뮬레이션 #11·보고서 #10 원본 보존.
+- AI 분석 탭 이동(`AiAnalysis.jsx/.css`): 우측 상단 작은 탭(종합 경영 진단/AI 경영전략 회의실)을 제목·설명 바로 아래 왼쪽으로 이동, 크기·강조 확대, 선택 탭에 브랜드 색상 적용. 나머지 카드·그래프·레이아웃 불변.
+- 회의실 버튼 정리(`StrategyMeetingRoom.jsx`): 직접 '의사결정 등록' 버튼 제거 — 헤더는 '시뮬레이션 검토'+'의사결정 안건 만들기' 2개만. 안건 생성은 완료된 사용자·AI 대화(`status="complete"` 교환)가 있을 때만 활성화, 생성 중·AI 응답 중 중복 요청 차단. 등록은 안건 검토 패널의 '검토 완료 · 의사결정 등록' 경로로만 진행(단순 질문·전략 선택으로 채택 처리 없음).
+- 안건 초안 문서형 표시: `AgendaDraftPanel`을 읽기 모드 기본 문서(안건명·해결할 경영 문제·논의 결과/제안 전략·주요 실행 사항·예상 효과·전제 조건·주요 위험/미검증·담당·실행 기한·근거/참조 + 표시 ID 우선 표기)로 변경, '안건 수정' 토글로만 기존 편집 폼 사용. 대화·첨부 추가 후 초안이 오래되면 덮어쓰지 않고 '재생성/검토 필요' 배지 표시. '초안 폐기' 시에만 저장본 삭제.
+- 회의 상태·초안 복원(신규 `frontend/src/agendaDraft.js`, sessionStorage): 키를 기업·회의 ID로 격리 — 회의별 안건 초안(`{draft,links,meta}`)·작성 중 질문·의사결정 폼 입력 중 초안을 저장/복원. 회의 마지막 선택 ID 저장으로 메뉴 이동·새로고침 후 복귀 복원(서버에 메시지로 저장된 대화·첨부는 기존 DB가 원본, 브라우저 저장은 미저장 초안 전용). 등록 성공·명시 폐기 시 해당 초안만 삭제, 타 회의·타 기업 초안과 섞이지 않음. 저장 범위는 해당 브라우저 세션 한정(로그아웃·기업 전환 시 노출 차단은 기업 ID 키 격리로 처리).
+- 시뮬레이션→회의 복귀(`Simulation.jsx`): 회의에서 진입한 경우(`meeting_id` 파라미터) '의사결정 등록' DecisionLink 숨김 — 독립 진입 시에는 유지. 첨부 영역을 계산 결과·지표 비교 아래로 이동, '시뮬레이션 완료 — 결과를 회의에 첨부하여 AI와 추가 검토' 문구+강조 버튼+'첨부하지 않고 돌아가기' 링크. 실행·저장 성공 후에만 첨부 활성화, 입력 조건 변경(미재계산) 시 이전 결과 첨부 차단, 동일 결과 중복 첨부 방지, 저장 상세 조회 시 재계산·재저장 없이 회의 복귀 링크(`?tab=room&meeting_id=N`) 제공.
+- 시뮬레이션 결과 변경 전후 표시: KPI 카드에 '기준 전망 → 변경 전망'+개선/악화/해소/위험 잔존 구분 표시(실행 전에는 기준값만). 지표 의미 고려(숫자 증가≠개선 — 비용·부족량은 감소가 개선). 금액 포맷을 `api.js`의 공통 `fmtAmount`로 통일해 회의 첨부 카드·상세 화면 단위·정밀도 일치(예: -7,179.16만원 → 10.28억원, 개선 11억원).
+- 의사결정 등록/채택 구분(`Decisions.jsx`): 안건 등록(POST)과 최종 결정(채택/보류/기각) 분리 — `DecisionDetail`에 '최종 결정' 선택 추가(미결정/채택/보류/기각, 기존 `PATCH /api/decisions/{id}` decision 필드 사용, `""`로 해제). 안건 전달은 `location.state` 우선 + sessionStorage 폴백으로 메뉴 이동 후에도 복원, `DecisionForm` 작성 중 내용도 폼 초안으로 저장·등록 후 정리. 안건의 주요 실행 사항을 저장 시 후속 조치로 함께 전달(중복 체크), 중복 등록 방지.
+- 회의 목록 제목·첨부 카드(`strategy_meetings.py`): 목록 헤더에 `first_question`(최초 사용자 질문 핵심 문구)·주제 필드 추가 — '전략 회의' 동일 제목 반복 구분 개선(제목이 일반적이면 전략명/주제/최초 질문 순으로 표시). 시뮬레이션 상세 응답에 `meeting_ids` 추가(첨부된 회의로 복귀 링크용).
+- 보고서 management_actions 채택 필터(`report_editor.py`): 의사결정을 `decision=="수용"` 채택 건으로 한정 + 같은 기업의 이전 분석에서 채택된 유효 전략도 포함(분석 ID 변경 시에도 채택 전략 연속성 유지, `linked_to_this_analysis`로 직접/교차 분석 구분, scope 문구 갱신). 검토 대기·보류·기각은 확정 전략에서 제외.
+- 신규 AI 분석 Context(`ai_analysis_context.py` + `management_analysis.py` 2곳 배선): 같은 기업의 기존 채택 의사결정·후속 조치 상태를 `adopted_decisions`로 추가 — 신규 분석이 이미 채택·실행 중인 전략을 인지(재권고는 가능하되 채택 사실·실행 상태를 임의 변경하지 않도록 `executive_analysis_system.md` 규칙 추가). `ceo_report_system.md`도 채택 전용·교차 분석 의미로 갱신.
+- 검증: 관련 pytest 34건 통과(신규 — `test_meeting_list_first_question_and_sim_detail_attachments` 목록 first_question·시뮬레이션 상세 meeting_ids 검증, `test_report_context_includes_linked_management_actions` 확장 — 채택 필터·타 분석 채택 포함·llm_input 2건 반영), `npx vite build` 통과. 실 브라우저 확인: 회의 #10 메시지·첨부 시뮬레이션 #11 복원, 헤더 버튼 2개만, 첨부 카드 통일 포맷(-7,179.16만원), 시뮬레이션 상세 KPI 기준→변경·개선/해소 표시·'이미 첨부됨' 상태·돌아가기 링크 `?tab=room&meeting_id=10`, 의사결정 상세 '최종 결정' 선택 확인. 실제 LLM 미호출 — mock만.
+- 미검증·보류: 실제 AI 안건 생성 품질·신규 분석/보고서의 adopted_decisions·management_actions 실문구 반영(실제 LLM 생성 필요). 회의 내용→시뮬레이션 조건 자동 입력(자연어 금액·날짜 추출은 신규 파이프라인이라 보류 — 수동 입력 유지). 실행 기한 알림·독립 전략 실행 관리 시스템은 기존 보류 항목 유지. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-16 — 회의실 안건 및 시뮬레이션 최종 오류 보정 (스크롤·참조 검증·버튼 상태)
+
+- 목표: 사용자 브라우저 검증에서 발견된 7개 문제만 수정 — 안건 하단 버튼 접근 불가와 시뮬레이션 참조 불일치 오류 우선. 분석 #66·회의 #10·시뮬레이션 #11·보고서 #10 원본 보존, LLM 미호출.
+- §1 안건 간소화(`strategy_meeting.py` AGENDA_SYSTEM): 고정 항목(안건명·핵심 문제·제안 결정 사항·주요 실행 사항·예상 효과·주요 위험/미검증·전제 조건·담당·기한·근거)별 짧은 출력 규칙으로 재작성(문장·목록 수 제한, 필수 수치·참조 ID 누락 금지, 문자열 자르기 금지). `AgendaDraftPanel` 문서 레이블을 동일 명칭으로 정리하고 '전제 조건·실행 조건·논의 근거·참조'를 `<details>` 접기로 이동. 기존 긴 초안·원문 보존, 임의 재생성 없음.
+- §2 안건 스크롤·하단 버튼 오류 수정: 안건을 여는 동안 transcript를 숨기고 안건 패널이 채팅 높이를 채우도록 `.strategy-room__chat > .strategy-room__agenda { flex:1 1 0; min-height:0 }`. 패널 내부는 헤드·액션 고정+본문만 `overflow-y:auto` — 긴 안건에서도 [닫기][안건 수정][검토 완료 · 안건 등록][초안 폐기] 항상 접근. `.strategy-room__primary`의 `width:100%`가 액션 바에서 한 줄을 통째로 차지하던 것을 `width:auto; margin-left:auto`로 보정.
+- §3 버튼·상태 명확화: 헤더 버튼이 상태 기계로 동작 — A 'AI 의사결정 안건 만들기'(완료된 대화 없으면 비활성), B '안건 생성 중…'(중복 차단), C '안건 생성 완료 · 미등록' 배지+'생성된 안건 보기', D '회의 대화로 돌아가기', E 대화·첨부 추가 시 '최신 논의 미반영' 배지+패널 안내·'최신 내용으로 다시 만들기', F 등록 성공 시 초안에 `registered`+`registered_decision_id` 저장 → '안건 등록 완료 · 채택은 의사결정에서 진행' 배지+등록 배너(의사결정 링크), 수정·등록 버튼 제거로 중복 등록 차단. sessionStorage 초안 유지, 열기·닫기로 AI 재호출 없음.
+- §4 참조 불일치 오류 실제 원인 수정(`simulation_links.py`): `/api/simulation/baseline`·`/history/{id}` 등이 `meeting_id`만 전달해 요청 `analysis_result_id/strategy_id`가 None이면 `(None,None) != (66,'S01')` 비교로 409 '회의의 분석 또는 전략과 시뮬레이션이 일치하지 않습니다' 발생. `checked_meeting`이 요청에 없는 값을 회의 저장 참조로 해석해 비교하도록 수정 — `meeting_id` 단독이면 검증 통과, 명시된 값 불일치·타 기업 접근은 기존과 동일하게 409. `_strategy_link`도 회의 저장 참조 사용.
+- §5 저장 조건 읽기 전용(`Simulation.jsx`): 저장 상세의 '시나리오 조건'에 `SavedScenarioPanel`로 실제 저장 입력값 표시(자금조달 금액·확보 예정일·설비투자 계획·집행 방식·수금/지급 일정·재고·공급망·외부환경 — 저장값만, 없는 값 생성 금지). 재계산·재저장 없음, 계산 엔진 불변.
+- §6 비교 포맷 통일(`api.js` `fmtPair` 신규): 두 금액을 공통 단위·동일 정밀도로 표시(예: -0.72억원 → 10.28억원 · 11억원 개선). 톤 매핑 — 개선=긍정, 악화=위험, 위험 잔존=주의, 변동 없음=중립(`data-tone` 색상), 비용·부족량·필요 유동성은 감소가 개선. 시뮬레이션 결과 카드와 회의 첨부 카드(`AttachedSimulation`)에 동일 포맷·색상 적용, 원본 수치 불변.
+- §7 복귀 버튼 정리(`Simulation.jsx`): 상단 중복 링크 제거. A 실행 전 — 상단에 [회의실로 돌아가기] 버튼. B 실행·저장 완료 미첨부 — 결과 하단 [결과 첨부 · 회의실로 돌아가기](주요)+[첨부 없이 돌아가기]. C 첨부됨·첨부 불가 — 상태 문구+[회의실로 돌아가기] 하나. 회의 복원·중복 첨부 방지 유지, 회의 진입 시 직접 등록 금지 유지.
+- 검증: 관련 pytest 11건 통과(`--basetemp` 지정 — `test_simulation_scenarios.test_attach_simulations_to_existing_meeting_and_include_in_context`에 meeting_id 단독 baseline 조회 시 회의 저장 참조로 해석·명시 불일치(다른 전략/존재하지 않는 분석)는 409 유지 검증 추가), `npx vite build` 통과(6.44s). 브라우저 확인: 회의 #10 헤더 상태 A~F·mock 초안 복원, 안건 열림 시 문서 전체가 채팅 영역 채움+본문 스크롤+하단 버튼 고정(Edge headless 1440·1920 실측 스크린샷), 편집 토글·등록 버튼→`/app/decisions?meeting_id=10&analysis_result_id=66&strategy_id=S01&simulation_id=11` 프리필 정상. `/app/simulation?simulation_id=11&meeting_id=10` — 불일치 경고 제거, 저장 조건 읽기 전용 표시, '-0.72억원 → 10.28억원 · 개선 11억원' 동일 단위, '현재 회의에 첨부된 시뮬레이션입니다'+복귀 버튼 1개. 미첨부 저장 #10 진입 시 '첨부할 수 없습니다'+복귀 버튼(실제 불일치 검증 유지).
+- 미검증·보류: 실제 LLM 안건 생성의 새 프롬프트 품질(실제 호출 필요), B 상태(실행·저장 완료 미첨부) 실제 버튼 클릭 흐름(회의 #10 조건에 맞는 신규 저장 run 필요 — 현재 #10 조건 유일 저장 run #11은 첨부됨). Devin 미리보기는 모바일 폭이라 데스크톱 레이아웃은 Edge headless 스크린샷으로 대체 검증. commit/push 없음, `final_AJB` 유지.

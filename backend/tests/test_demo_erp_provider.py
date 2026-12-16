@@ -30,9 +30,10 @@ def test_versioned_demo_package_provenance_and_filters(client, db, owner_headers
         provider.fetch("orders", db, other_user)
     assert denied.value.status_code == 404
     monkeypatch.setattr(config, "IS_PROD", True)
+    monkeypatch.setattr(config, "ERP_DEMO_ENABLED", False)
     with pytest.raises(HTTPException):
         provider.fetch("orders", db, user)
-    monkeypatch.setattr(config, "IS_PROD", False)
+    monkeypatch.setattr(config, "ERP_DEMO_ENABLED", True)
     payload = provider.fetch("orders", db, user, start_date="2027-01-01", end_date="2027-03-01", limit=5)
     assert payload["metadata"]["source"] == "ERP"
     assert payload["metadata"]["provider"] == "demo_erp"
@@ -52,6 +53,11 @@ def test_demo_erp_route_requires_active_demo_company_settings(client, db, owner_
     denied = client.get("/api/erp/demo/cash_flow", headers=owner_headers)
     assert denied.status_code == 403
 
+    unavailable_context = client.get("/api/company/analysis-context", headers=owner_headers)
+    assert unavailable_context.status_code == 200
+    unavailable_erp = [row for row in unavailable_context.json()["data_sources"] if row["source"] == "ERP"]
+    assert unavailable_erp and all(row["status"] != "available" for row in unavailable_erp)
+
     settings = db.get(CompanyAnalysisSettings, 1)
     if settings is None:
         settings = CompanyAnalysisSettings(company_id=1)
@@ -67,11 +73,14 @@ def test_demo_erp_route_requires_active_demo_company_settings(client, db, owner_
     assert payload["metadata"]["company_id"] == 1
     analysis = client.get("/api/management-analysis/summary", headers=owner_headers)
     assert analysis.status_code == 200, analysis.text
-    assert analysis.json()["cash_flow"]["base"]["value"]["minimum_balance"] == -2_482_000_000
+    assert analysis.json()["cash_flow"]["base"]["value"]["minimum_balance"] == -71_791_563
     assert analysis.json()["cash_flow"]["base"]["status"] == "partial"
-    assert analysis.json()["order_backlog"]["value"]["KRW"] == 4_293_980_000
+    assert analysis.json()["order_backlog"]["value"]["KRW"] == pytest.approx(10_039_708_465.896328)
     assert client.get("/api/erp/demo/unknown", headers=owner_headers).status_code == 404
-    assert client.get("/api/company/analysis-context", headers=owner_headers).status_code == 200
+    context = client.get("/api/company/analysis-context", headers=owner_headers)
+    assert context.status_code == 200
+    erp_sources = [row for row in context.json()["data_sources"] if row["source"] == "ERP"]
+    assert erp_sources and all(row["status"] == "available" for row in erp_sources)
     saved = client.put("/api/company/analysis-settings", headers=owner_headers, json={"goals": {"monthly_revenue": 0}})
     assert saved.status_code == 200
     assert saved.json()["settings"]["goals"]["monthly_revenue"]["value"] == 0

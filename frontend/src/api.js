@@ -70,6 +70,23 @@ export function fmtNum(v, digits = 1) {
   return Number(v).toLocaleString('ko-KR', { maximumFractionDigits: digits })
 }
 
+// 시뮬레이션 결과·첨부 카드 공통 금액 표기 — 단위·정밀도를 한 곳에서 유지한다.
+export function fmtAmount(v) {
+  const magnitude = Math.abs(Number(v))
+  return magnitude >= 1e8 ? `${fmtNum(Number(v) / 1e8, 2)}억원`
+    : magnitude >= 1e4 ? `${fmtNum(Number(v) / 1e4, 2)}만원` : `${fmtNum(Number(v), 2)}원`
+}
+
+// 변경 전후 비교용 — 두 금액을 같은 단위·정밀도로 표기한다(예: -0.72억원 → 10.28억원).
+// 단위는 두 값 중 큰 절댓값으로 하나만 정하고, 0은 항상 '0원'으로 표시한다.
+export function fmtPair(before, after) {
+  const magnitude = Math.max(Math.abs(Number(before) || 0), Math.abs(Number(after) || 0))
+  const fmt = v => Number(v) === 0 ? '0원'
+    : magnitude >= 1e8 ? `${fmtNum(Number(v) / 1e8, 2)}억원`
+      : magnitude >= 1e4 ? `${fmtNum(Number(v) / 1e4, 2)}만원` : `${fmtNum(Number(v), 2)}원`
+  return { fmt, text: fmt(before) + ' → ' + fmt(after) }
+}
+
 export function pct(v, digits = 1) {
   if (v === null || v === undefined) return '-'
   const n = Number(v)
@@ -79,4 +96,15 @@ export function pct(v, digits = 1) {
 export function fmtDate(iso) {
   if (!iso) return '-'
   return iso.slice(0, 16).replace('T', ' ')
+}
+
+// 서버 created_at은 naive UTC로 내려온다 — 타임존 표기가 없으면 UTC로 간주하고
+// 브라우저 로컬 시간(한국이면 KST)으로 변환해 'YYYY-MM-DD HH:mm'로 표시한다.
+export function fmtDateTime(iso) {
+  if (!iso) return '-'
+  const s = /(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : String(iso).replace(' ', 'T') + 'Z'
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ')
+  const p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }

@@ -1,6 +1,7 @@
 """월간 경영 보고서 — 생성/조회/PDF 다운로드"""
 import os
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -11,7 +12,10 @@ from ..config import LLM_API_KEY, LLM_BASE_URL
 from ..deps import audit, get_current_user, require_write
 from ..models import AnalysisResult, Company, Report, User
 from ..services.report_service import create_report
-from ..services.report_editor import _valid_period, build_report_context, generate_report
+from ..services.report_editor import (_valid_period, build_report_context, generate_report,
+                                      generate_monthly_ai_report, list_report_analyses)
+from ..services.ceo_report import display_ids
+from ..services.response_priority import assess_response_priority
 from ..utils import month_range
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -39,7 +43,10 @@ def ai_report_availability(period: str, analysis_result_id: int | None = None,
             "analysis_result_id": context["analysis_result"]["id"] if context else None,
             "context_version": context["contract_version"] if context else None,
             "period_alignment": context["period_alignment"] if context else None,
-            "snapshot_status": context["provenance"]["analysis_input_snapshot"] if context else None}
+            "snapshot_status": context["provenance"]["analysis_input_snapshot"] if context else None,
+            # 통합 월간 보고서: LLM 설정과 무관하게 저장 분석이 검증되면 생성 가능하다.
+            "monthly_ready": bool(context and period_verified and allowed and llm_configured),
+            "analysis_candidates": list_report_analyses(db, user.company_id, period)}
 
 
 @router.get("/ai/context")
@@ -80,10 +87,22 @@ def generate_ai_report(period: str, analysis_result_id: int | None = None,
         raise HTTPException(502, f"AI 보고서 생성 또는 검증에 실패했습니다 ({type(exc).__name__}).") from exc
 
 
-def r_dict(r: Report) -> dict:
+def _report_display_ids(db: Session, company_id: int) -> dict:
+    """보고서 표시 ID — 실제 생성일 KST + 같은 날 생성 순번(REPORT-YYYYMMDD-Vnn). 생성 이력 기준이라 재조회해도 불변."""
+    rows = (db.query(Report.id, Report.created_at).filter(Report.company_id == company_id)
+            .order_by(Report.created_at, Report.id).all())
+    return display_ids(rows, "REPORT")
+
+
+def r_dict(r: Report, ids: dict | None = None) -> dict:
     c = r.content or {}
+    meta = c.get("metadata") or {}
     return {
         "id": r.id, "period": r.period, "title": r.title,
+        "display_id": (ids or {}).get(r.id),
+        "analysis_result_id": meta.get("analysis_result_id"),
+        "analysis_display_id": meta.get("analysis_display_id"),
+        "schema_version": meta.get("schema_version"),
         "created_by": r.created_by,
         "created_at": r.created_at.isoformat() if r.created_at else "",
         "has_pdf": bool(r.pdf_path and os.path.exists(r.pdf_path)),
@@ -109,7 +128,8 @@ def list_reports(user: User = Depends(get_current_user), db: Session = Depends(g
         elif isinstance(financial, str) and _valid_period(financial):
             periods.add(financial)
             analysis_months.add(financial)
-    return {"items": [r_dict(r) for r in rows], "available_months": sorted(periods),
+    ids = _report_display_ids(db, user.company_id)
+    return {"items": [r_dict(r, ids) for r in rows], "available_months": sorted(periods),
             "analysis_months": sorted(analysis_months)}
 
 
@@ -124,13 +144,67 @@ def generate(period: str, user: User = Depends(require_write),
     return r_dict(r)
 
 
+@router.post("/monthly")
+def generate_monthly_report(period: str, analysis_result_id: int | None = None, request_id: str | None = None,
+                            user: User = Depends(require_write), db: Session = Depends(get_db)):
+    """통합 월간 경영 보고서 — 저장된 AI 분석의 불변 Context를 편집 AI가 고정 템플릿으로 편집한다."""
+    if not user.company_id:
+        raise HTTPException(400, "소속 기업이 없어 보고서를 생성할 수 없습니다.")
+    company = db.get(Company, user.company_id)
+    if not company or not company.allow_external_ai:
+        raise HTTPException(403, "기업 설정에서 외부 AI 사용이 허용되지 않았습니다.")
+    if not _valid_period(period):
+        raise HTTPException(400, "period 형식은 YYYY-MM 이어야 합니다.")
+    try:
+        record, reused = generate_monthly_ai_report(db, user.company_id, period, user.name, analysis_result_id,
+                                                    request_id=(request_id or "")[:64] or None)
+        db.commit()
+        if not reused:
+            audit(db, user, "REPORT_GENERATE", "report", record.id, f"{period} CEO 월간 경영 보고서")
+            db.commit()
+        return {**r_dict(record, _report_display_ids(db, user.company_id)), "reused": reused, "content": record.content}
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        db.rollback()
+        logging.exception("monthly report generation failed")
+        raise HTTPException(502, "월간 경영 보고서 생성 또는 검증에 실패했습니다. 입력 자료를 확인하세요.") from exc
+
+
+def _with_response_priority(content: dict | None) -> dict | None:
+    """CEO 프레임 v2 응답에 대응 긴급도·우선순위를 붙인다.
+
+    신규 보고서는 생성 시 저장된 값을 쓰고, #10 같은 기존 저장본은 조회 시점에
+    동일한 결정론적 계산으로 파생한다 — 원본 content는 변경하지 않는다."""
+    if not isinstance(content, dict) or not isinstance(content.get("report_context"), dict):
+        return content
+    if isinstance(content.get("response_priority"), dict):
+        return content
+    context = content["report_context"]
+    analysis = ((context.get("analysis_result") or {}).get("analysis")) or {}
+    if not context.get("table_registry") or not analysis.get("key_issues"):
+        return content
+    try:
+        priority = assess_response_priority(
+            {t["name"]: t.get("data") for t in context["table_registry"]},
+            context.get("goals"), context.get("risk_thresholds"), analysis,
+            context.get("analysis_as_of"))
+    except Exception:
+        return content
+    return {**content, "response_priority": priority}
+
+
 @router.get("/{report_id}")
 def get_report(report_id: int, user: User = Depends(get_current_user),
                db: Session = Depends(get_db)):
     r = db.get(Report, report_id)
     if not r or r.company_id != user.company_id:
         raise HTTPException(404, "보고서를 찾을 수 없습니다.")
-    return {**r_dict(r), "content": r.content}
+    return {**r_dict(r, _report_display_ids(db, user.company_id)), "content": _with_response_priority(r.content)}
 
 
 @router.get("/{report_id}/pdf")

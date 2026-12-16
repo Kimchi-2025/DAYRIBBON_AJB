@@ -1,0 +1,144 @@
+/* CEO 월간 경영 보고서 — 문서형 레이아웃(화면 900px 고정 폭, 인쇄 A4 세로 축소 출력) */
+.ceo-doc{--ceo-ink:#0F172A;--ceo-text:#334155;--ceo-muted:#64748B;--ceo-line:#E2E8F0;--ceo-navy:#14213D;--ceo-blue:#2563EB;
+  width:900px;max-width:100%;margin:0 auto;color:var(--ceo-ink);font-family:Pretendard,"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-variant-numeric:tabular-nums;line-height:1.6}
+.ceo-doc a{color:#1D4ED8}
+.ceo-cover,.ceo-page{background:#fff;border:1px solid var(--ceo-line);padding:36px 44px 40px;margin-bottom:18px}
+.ceo-running{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;margin-bottom:18px;border-bottom:2px solid var(--ceo-navy);font-size:11px;font-weight:600;color:var(--ceo-muted);letter-spacing:.01em}
+.ceo-running span:last-child{color:var(--ceo-navy)}
+.ceo-h2{display:flex;align-items:center;gap:12px;margin:0 0 6px;font-size:23px;font-weight:700;letter-spacing:-.02em;color:var(--ceo-ink)}
+.ceo-h2 span{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:6px;background:var(--ceo-navy);color:#fff;font-size:17px}
+.ceo-h3{display:flex;align-items:baseline;gap:10px;margin:22px 0 10px;font-size:15px;font-weight:700;color:var(--ceo-ink)}
+.ceo-h3 small{font-size:11px;font-weight:500;color:var(--ceo-muted)}
+.ceo-muted{font-size:12px;color:var(--ceo-muted)}
+.ceo-neg{color:#B91C1C;font-weight:600}
+
+/* 표지 */
+.ceo-cover{padding:0;display:flex;flex-direction:column;min-height:900px}
+.ceo-cover__band{display:flex;justify-content:space-between;align-items:center;padding:16px 44px;background:var(--ceo-navy);color:#CBD5E1;font-size:12px;font-weight:600;letter-spacing:.04em}
+.ceo-cover__demo{padding:3px 10px;border:1px solid rgba(255,255,255,.4);border-radius:999px;color:#fff;font-size:11px}
+.ceo-cover__body{flex:1;padding:96px 56px 40px}
+.ceo-cover__company{font-size:18px;font-weight:600;color:var(--ceo-blue)}
+.ceo-cover h1{margin:10px 0 0;font-size:38px;line-height:1.3;font-weight:800;letter-spacing:-.03em;color:var(--ceo-ink)}
+.ceo-cover__subtitle{margin-top:12px;font-size:18px;color:var(--ceo-text)}
+.ceo-cover__industry{margin-top:4px;font-size:13px;color:var(--ceo-muted)}
+.ceo-cover__meta{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:56px 0 0;border-top:2px solid var(--ceo-navy)}
+.ceo-cover__meta>div{display:grid;grid-template-columns:130px 1fr;gap:8px;padding:10px 4px;border-bottom:1px solid var(--ceo-line);font-size:12.5px}
+.ceo-cover__meta dt{color:var(--ceo-muted);font-weight:600}.ceo-cover__meta dd{margin:0;color:var(--ceo-ink)}
+.ceo-cover__toc{margin:40px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;font-size:13px;color:var(--ceo-text)}
+.ceo-cover__toc b{display:inline-block;width:22px;color:var(--ceo-blue)}
+.ceo-cover__note{margin:0;padding:16px 56px 28px;font-size:11px;color:var(--ceo-muted);border-top:1px solid var(--ceo-line)}
+
+/* A */
+.ceo-judgment{margin-top:14px;padding:18px 22px;border-left:4px solid var(--ceo-navy);background:#F8FAFC}
+.ceo-judgment__label{font-size:11px;font-weight:700;color:var(--ceo-muted);letter-spacing:.03em}
+.ceo-judgment__headline{margin-top:4px;font-size:19px;font-weight:700;line-height:1.45;color:var(--ceo-ink)}
+.ceo-judgment__text{margin-top:8px;font-size:13.5px;line-height:1.8;color:var(--ceo-text)}
+.ceo-messages{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ceo-ink)}
+.ceo-messages li{margin:4px 0}
+.ceo-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--ceo-line);border-left:1px solid var(--ceo-line)}
+.ceo-kpi{position:relative;padding:12px 14px 34px;border-right:1px solid var(--ceo-line);border-bottom:1px solid var(--ceo-line);min-width:0}
+.ceo-kpi__name{display:flex;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;color:var(--ceo-text)}
+.ceo-kpi__name span{font-size:10.5px;font-weight:500;color:var(--ceo-muted);white-space:nowrap}
+.ceo-kpi__value{margin-top:4px;font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--ceo-ink)}
+.ceo-kpi--bad .ceo-kpi__value{color:#B91C1C}.ceo-kpi--warn .ceo-kpi__value{color:#B45309}
+.ceo-kpi__compare{display:flex;flex-direction:column;gap:1px;margin-top:2px;font-size:11px;color:#475569}
+.ceo-kpi__target{color:var(--ceo-muted)}
+.ceo-kpi__spark{position:absolute;left:14px;right:14px;bottom:8px;height:22px}
+.ceo-issues{display:flex;flex-direction:column;gap:8px}
+.ceo-issue{border:1px solid var(--ceo-line);border-left:4px solid #D97706;padding:10px 14px}
+.ceo-issue--high{border-left-color:#DC2626}.ceo-issue--low{border-left-color:#94A3B8}
+.ceo-issue__head{display:flex;align-items:center;gap:10px;font-size:14px}
+.ceo-issue__no{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:#EEF2FF;color:#3730A3;font-size:11px;font-weight:700}
+.ceo-pill{margin-left:auto;flex:none;padding:1px 9px;border-radius:999px;font-size:10.5px;font-weight:700}
+.ceo-pill--high{background:#FEE2E2;color:#B91C1C}.ceo-pill--medium{background:#FEF3C7;color:#92400E}.ceo-pill--low{background:#F1F5F9;color:#475569}
+.ceo-issue__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin:8px 0 0}
+.ceo-issue__grid>div{display:grid;grid-template-columns:62px 1fr;gap:6px;font-size:12px;line-height:1.55}
+.ceo-issue__grid dt{color:var(--ceo-muted);font-weight:600}.ceo-issue__grid dd{margin:0;color:var(--ceo-text)}
+.ceo-issue__resp{grid-column:1/-1}.ceo-issue__resp dd{color:#1E3A8A;font-weight:500}
+.ceo-note{margin-top:10px;padding:10px 14px;background:#F8FAFC;font-size:12px}.ceo-note ul{margin:4px 0 0;padding-left:18px}
+.ceo-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}
+.ceo-opp{padding:8px 0;border-bottom:1px solid var(--ceo-line);font-size:12.5px}.ceo-opp b{color:#065F46}.ceo-opp p{margin:2px 0 0;color:var(--ceo-text)}
+.ceo-decisions{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.ceo-decisions li{display:grid;grid-template-columns:24px 1fr;gap:8px;font-size:12.5px;line-height:1.55}
+.ceo-decisions li>span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;background:var(--ceo-navy);color:#fff;font-size:11px;font-weight:700}
+.ceo-decisions p{margin:2px 0 0;color:var(--ceo-text)}.ceo-decisions__when{color:#B45309!important;font-weight:600}
+
+/* B~G */
+.ceo-section-basis{margin:0 0 12px;font-size:11.5px;color:var(--ceo-muted)}
+.ceo-section-lead{padding:14px 18px;border-left:4px solid var(--ceo-blue);background:#F8FAFC;margin-bottom:14px}
+.ceo-section-lead__headline{font-size:16px;font-weight:700;color:var(--ceo-ink)}
+.ceo-section-lead p{margin:4px 0 0;font-size:13px;line-height:1.75;color:var(--ceo-text)}
+.ceo-section-lead ul{margin:8px 0 0;padding-left:18px;font-size:12.5px;color:#1E3A8A}
+.ceo-exhibits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row dense;gap:14px;align-items:start}
+.ceo-exhibit{min-width:0}.ceo-exhibit--wide{grid-column:1/-1}
+.ceo-exhibit__title{margin:0 0 6px;font-size:13.5px;font-weight:700;color:var(--ceo-ink)}
+.ceo-exhibit__reason{margin:4px 2px 0;font-size:11px;color:var(--ceo-muted)}
+.ceo-doc .ana-chart{border-radius:4px;box-shadow:none;padding:14px 16px}
+.ceo-doc .ana-chart__head figcaption{font-size:13px;color:#475569}
+.ceo-doc .ana-chart__insight{background:#fff;border-left:3px solid var(--ceo-blue);border-radius:0;padding:4px 10px;font-size:12.5px}
+.ceo-doc .ana-unavailable{border-radius:4px;margin-top:12px}
+.ceo-table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 14px}
+.ceo-table th,.ceo-table td{padding:7px 9px;border-bottom:1px solid var(--ceo-line);text-align:left;vertical-align:top}
+.ceo-table thead th{background:#F1F5F9;color:#475569;font-weight:600;white-space:nowrap}
+.ceo-table tbody th{width:32%;color:var(--ceo-ink);font-weight:600;background:#F8FAFC}
+.ceo-table caption{caption-side:bottom;text-align:left;padding-top:6px;font-size:11px;color:var(--ceo-muted)}
+
+/* H·I */
+.ceo-strategies{display:flex;flex-direction:column;gap:10px}
+.ceo-strategy{border:1px solid var(--ceo-line);padding:12px 16px}
+.ceo-strategy__head{display:flex;align-items:center;gap:10px;font-size:14.5px}
+.ceo-strategy__problem{margin:6px 0 0;font-size:12.5px;color:var(--ceo-text)}
+.ceo-strategy__grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-top:8px;font-size:12px}
+.ceo-strategy__grid dt{font-weight:700;color:var(--ceo-muted);font-size:11px;margin-top:4px}.ceo-strategy__grid dd{margin:0;color:var(--ceo-text)}
+.ceo-strategy__grid ol{margin:2px 0 0;padding-left:18px}
+.ceo-strategy__side{background:#F8FAFC;padding:6px 12px 10px}
+.ceo-alt{margin-top:8px;font-size:12.5px}.ceo-recommend{margin:0;padding:8px 12px;background:#EFF6FF;color:#1E3A8A;font-weight:500}
+.ceo-list{margin:0;padding-left:18px;font-size:12.5px;color:var(--ceo-text)}.ceo-list li{margin:3px 0}
+
+@media screen and (max-width:980px){.ceo-doc{width:100%}.ceo-cover,.ceo-page{padding:24px}.ceo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ceo-two,.ceo-exhibits,.ceo-issue__grid,.ceo-cover__meta{grid-template-columns:minmax(0,1fr)}}
+
+@page{size:A4 portrait;margin:12mm 11mm 14mm;
+  @bottom-right{content:counter(page) " / " counter(pages);font-size:8pt;color:#64748B}
+  @bottom-left{content:"dayribbon · CEO 월간 경영 보고서";font-size:8pt;color:#94A3B8}}
+@page:first{@bottom-right{content:none}@bottom-left{content:none}}
+@media screen{.ceo-print-only{display:none}}
+@media print{
+  .ceo-screen-only{display:none!important}
+  .h-screen{height:auto!important;overflow:visible!important;background:#fff!important}
+  .ceo-print-root{border:0!important;padding:0!important;box-shadow:none!important;background:transparent!important}
+  .ceo-doc{width:900px;max-width:none;zoom:.74}
+  .ceo-cover,.ceo-page{border:0;margin:0;padding:0 4px}
+  .ceo-cover{min-height:1300px;break-after:page}
+  .ceo-page{break-before:auto;margin-top:34px}
+  .ceo-page--break{break-before:page;margin-top:0}
+  .ceo-cover__band{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ceo-doc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ceo-keep,.ceo-exhibit,.ceo-doc .ana-chart,.ceo-issue,.ceo-strategy,.ceo-table tr{break-inside:avoid}
+  .ceo-h2,.ceo-h3,.ceo-exhibit__title{break-after:avoid}
+  .ceo-section-head{break-inside:avoid;break-after:avoid}
+  .ceo-doc details>summary{display:none}
+  .ceo-doc .ana-chart__foot{display:none}
+}
+
+.ceo-messages,.ceo-list,.ceo-section-lead ul,.ceo-note ul{list-style:disc}.ceo-strategy__grid ol{list-style:decimal}
+.ceo-exhibits--summary .ceo-exhibit{grid-column:auto}
+
+/* 공통 대응 긴급도 — 경영 중요도(원본)와 별개 표시 */
+.prio{display:inline-flex;align-items:center;gap:3px;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap}
+.prio--urgent{background:#FEE2E2;color:#B91C1C}
+.prio--priority{background:#FFEDD5;color:#C2410C}
+.prio--attention{background:#FEF3C7;color:#92400E}
+.prio--observe{background:#F1F5F9;color:#475569}
+.prio--ok{background:#CCFBF1;color:#0F766E}
+.prio--insufficient{background:#F8FAFC;color:#64748B;border:1px dashed #94A3B8}
+.ceo-kpi--urgent .ceo-kpi__value{color:#B91C1C}.ceo-kpi--priority .ceo-kpi__value{color:#B45309}
+.ceo-kpi--attention .ceo-kpi__value{color:#92400E}
+.ceo-kpi__prio{margin-top:3px}
+.ceo-issue--urgent{border-left-color:#DC2626}.ceo-issue--priority{border-left-color:#EA580C}
+.ceo-issue--attention{border-left-color:#D97706}.ceo-issue--observe{border-left-color:#94A3B8}
+.ceo-issue--ok{border-left-color:#0D9488}.ceo-issue--insufficient{border-left-color:#CBD5E1}
+.ceo-issue__prio-reason{margin:6px 0 0;font-size:11px;color:var(--ceo-muted)}
+@media print{
+  .ceo-running{break-after:avoid}
+  .ceo-issue__head .prio,.ceo-strategy__head .prio{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

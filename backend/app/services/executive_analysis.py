@@ -1,5 +1,5 @@
 """7-2-2 단일 LLM 종합 경영 분석 및 응답 근거 검증."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -124,6 +124,13 @@ class EvidenceLimits(ReportModel):
     evidence_ids: list[str] = Field(min_length=1)
 
 
+class ChartSelection(ReportModel):
+    """월간 보고서에 강조할 기존 그래프 — 입력 Context의 evidence 이름으로만 선택한다."""
+    evidence: str
+    chart: str
+    reason: str
+
+
 class LegacyExecutiveAnalysis(ReportModel):
     executive_summary: ExecutiveSummary
     key_issues: list[KeyIssue] = Field(min_length=1)
@@ -133,6 +140,7 @@ class LegacyExecutiveAnalysis(ReportModel):
     strategies: list[Strategy] = Field(min_length=1)
     strategy_alternatives: list[StrategyAlternative]
     evidence_and_limits: EvidenceLimits
+    report_chart_selections: list[ChartSelection] = Field(max_length=3)
 
 
 class ExecutiveAnalysis(LegacyExecutiveAnalysis):
@@ -168,7 +176,9 @@ def optimize_context(context):
 
 def validate_analysis(payload, context, *, require_questions=False, enforce_question_sentence_limit=True):
     schema = ExecutiveAnalysis if require_questions or "consultation_questions" in payload else LegacyExecutiveAnalysis
-    result = schema.model_validate({key: value for key, value in payload.items() if key != "simulation_recommendations"})
+    normalized = {key: value for key, value in payload.items() if key != "simulation_recommendations"}
+    normalized.setdefault("report_chart_selections", [])
+    result = schema.model_validate(normalized)
     valid_ids = {entry["id"] for key, entry in context["evidence"].items()
                  if key != "scenario_reference_registry" and isinstance(entry, dict) and entry.get("id")}
     finance_event_ids = [item.get("evidence_id") for item in
@@ -469,6 +479,7 @@ def run_executive_analysis(db, company_id, context, reanalyze=False, *, user=Non
             title="종합 경영 분석", summary=analysis["executive_summary"].get("current_situation", ""),
             details={"context_id": context["context_id"], "context_hash": digest,
                      "context_version": context["contract_version"],
+                     "erp_source": context.get("erp_source"),
                      "financial_period": (context.get("evidence", {}).get("financial", {}) or {}).get("period"),
                      "report_standard_version": REPORT_STANDARD_VERSION,
                      "report_schema_version": REPORT_SCHEMA_VERSION,
@@ -507,3 +518,18 @@ def run_executive_analysis(db, company_id, context, reanalyze=False, *, user=Non
                                purpose="executive_analysis")
         db.commit()
         raise
+
+
+def analysis_display_ids(rows):
+    """[(id, created_at)] 생성 순 → {id: 'ANALYSIS-YYYYMMDD-Vnn'}.
+
+    사용자 표시용 식별명 — KST(UTC+9) 날짜 + 같은 날 생성 순번. 생성 이력은
+    불변이므로 기존 결과의 버전은 이후 생성에 영향받지 않는다.
+    """
+    counts: dict[str, int] = {}
+    out: dict[int, str] = {}
+    for rec_id, created in rows:
+        day = (created + timedelta(hours=9)).strftime("%Y%m%d") if created else "00000000"
+        counts[day] = counts.get(day, 0) + 1
+        out[rec_id] = f"ANALYSIS-{day}-V{counts[day]:02d}"
+    return out

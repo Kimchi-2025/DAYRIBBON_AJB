@@ -26,13 +26,13 @@ def test_sales_confirmed_and_planned_are_distinct(client, db, owner_headers):
     r = client.put("/api/company/analysis-settings", headers=owner_headers, json={
         "data_preferences": {"include_erp": True, "allow_generated_data": True}})
     assert r.status_code == 200
-    response = client.get("/api/management-analysis/summary?as_of=2026-12-02", headers=owner_headers)
+    response = client.get("/api/management-analysis/summary?as_of=2026-12-18", headers=owner_headers)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["order_backlog"]["value"]["KRW"] == 4_293_980_000
-    assert body["sales"]["value"]["due_next_30_days"]["KRW"] == 1_847_000_000
+    assert body["order_backlog"]["value"]["KRW"] == 10_039_708_465.896328
+    assert body["sales"]["value"]["due_next_30_days"]["KRW"] == 4_191_910_000
     assert body["sales"]["value"]["planned_orders"]
-    assert body["sales"]["value"]["delivery_on_time"]["percent"] == 100
+    assert body["sales"]["value"]["delivery_on_time"]["percent"] == 79.0
     assert body["sales"]["generated_data"] is True
     db.expire_all()
     settings = db.get(CompanyAnalysisSettings, 1)
@@ -95,7 +95,7 @@ def test_integrated_fx_cash_interest_and_purchase_scenarios(client, db, owner_he
             return ({"market": path.split("/")[-1], "resolution": "daily", "source": "KRX", "points": []}, "available")
         return None, "unavailable"
     monkeypatch.setattr(FinanceMarketProvider, "_get", finance_get)
-    response = client.get("/api/management-analysis/summary?as_of=2026-12-02", headers=owner_headers)
+    response = client.get("/api/management-analysis/summary?as_of=2026-12-18", headers=owner_headers)
     assert response.status_code == 200, response.text
     result = response.json()["integrated_impacts"]
     assert result["fx"]["exposures"]
@@ -104,15 +104,16 @@ def test_integrated_fx_cash_interest_and_purchase_scenarios(client, db, owner_he
     confirmed = result["cash_flow_with_fx"]["confirmed"]["scenarios"]["+0%"]
     base = result["cash_flow_with_fx"]["base"]["scenarios"]["+0%"]
     assert len(base["weekly_flows"]) == 13
-    assert "FX-AP-DEMO-001" in confirmed["fx_exposure_ids_included"]
-    assert "FX-AR-DEMO-001" not in confirmed["fx_exposure_ids_included"]
-    assert "FX-AR-DEMO-001" in base["fx_exposure_ids_included"]
-    fx_ap = next(x for x in result["fx"]["exposures"] if x["exposure_id"] == "FX-AP-DEMO-001")
-    assert fx_ap["reference_krw"] == 280000 * 1331.1
+    assert "FX-AP-V5-001" in confirmed["fx_exposure_ids_included"]
+    assert "FX-ORDER-V5-SO-FUT-V5-02" not in confirmed["fx_exposure_ids_included"]
+    assert "FX-AP-V5-001" in base["fx_exposure_ids_included"]
+    assert "FX-ORDER-V5-SO-FUT-V5-02" not in base["fx_exposure_ids_included"]
+    fx_ap = next(x for x in result["fx"]["exposures"] if x["exposure_id"] == "FX-AP-V5-001")
+    assert fx_ap["amount_contract_currency"] == 160000
     assert result["interest_rate_impact"]["loans"][0]["market_rate_shock_impact"] == 0
     m02 = next(x for x in result["purchase_cost_sensitivity"]["materials"] if x["material_id"] == "M02")
-    assert m02["quantity"] == 680
-    assert m02["reference_cost"] == 30_600_000
+    assert m02["quantity"] == 1163
+    assert m02["reference_cost"] == 52_335_000
     assert result["macro_trends"]["growth_forecast"] is None
     db.expire_all()
     settings = db.get(CompanyAnalysisSettings, 1)

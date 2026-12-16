@@ -1,14 +1,12 @@
 """공통 분석 서비스: 정책이 적용된 provider를 통해 원천을 읽는다."""
 from datetime import date, timedelta
+import hashlib
 import logging
 from fastapi import HTTPException
-from .. import config
 from ..models import Company, FinancialMonthly, Membership
 from .analysis_context import build_analysis_context, data_metadata
-from .erp_demo_provider import VersionedDemoERPProvider
-from .erp_api_provider import (
-    ERPIntegrationError, ERPSnapshotExpired, ExternalERPProvider, external_erp_configured,
-)
+from .erp_provider_factory import select_erp_provider
+from .external_erp_provider import ERPProviderError
 from .management_calculations import cash_forecast, order_backlog, sales_report
 from .management_financial import financial_report
 from .management_operations import inventory_analysis, production_analysis, foreign_exposure_analysis, purchasing_analysis, liquidity_analysis
@@ -21,11 +19,24 @@ logger = logging.getLogger(__name__)
 def _records(provider, db, user, area):
     rows = []
     offset = 0
+    pages = 0
     while True:
         result = provider.fetch(area, db, user, limit=500, offset=offset)
+        pages += 1
+        if pages > 100:
+            raise ValueError("ERP 페이지 조회 상한에 도달했습니다.")
         rows.extend(result["records"])
+        pagination = result.get("pagination", {})
+        if pagination.get("has_more") is False:
+            return rows
+        next_offset = pagination.get("next_offset")
+        if next_offset is not None:
+            if int(next_offset) <= offset:
+                raise ValueError("ERP 페이지 조회 위치가 진행되지 않습니다.")
+            offset = int(next_offset)
+            continue
         offset += len(result["records"])
-        if offset >= result["pagination"]["total_filtered"]:
+        if offset >= pagination.get("total_filtered", offset):
             return rows
         if not result["records"]:
             raise ValueError("ERP 페이지 조회가 진행되지 않습니다.")
@@ -40,54 +51,39 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
         raise ValueError("기업을 찾을 수 없습니다.")
     prefs = context["settings"]["data_preferences"]
     provider = None
-    provider_kind = "unconfigured"
     erp_status = "unavailable"
     erp_error_reason = None
     erp_errors = {}
-    if prefs.get("include_erp"):
-        use_external = external_erp_configured()
-        try:
-            if use_external:
-                provider = ExternalERPProvider()
-                provider_kind = "external_erp"
-            else:
-                provider = VersionedDemoERPProvider()
-                provider_kind = "demo_erp"
+    selected_source = prefs.get("erp_source", "demo")
+    try:
+        provider = select_erp_provider(db, user)
+        if provider is not None:
             provider.availability(db, user)
             erp_status = "available"
-        except ERPSnapshotExpired:
+    except HTTPException as exc:
+        logger.warning("ERP provider authorization failed (HTTP %s)", exc.status_code)
+        if exc.status_code not in (403, 404):
             raise
-        except HTTPException as exc:
-            logger.exception("ERP provider authorization failed (HTTP %s)", exc.status_code)
-            if exc.status_code not in (403, 404):
-                raise
-            provider = None
-        except ERPIntegrationError as exc:
-            logger.exception("External ERP provider initialization or authorization failed: %s", exc.kind)
-            provider = None
-            erp_status = "error"
-            erp_error_reason = exc.kind
-        except (OSError, ValueError):
-            logger.exception("ERP provider initialization or authorization failed")
-            provider = None
-            erp_status = "error"
-            erp_error_reason = "initialization_failed"
-        if provider is None and use_external and config.ERP_API_FALLBACK_DEMO:
-            try:
-                provider = VersionedDemoERPProvider()
-                provider_kind = "demo_erp"
-                provider.availability(db, user)
-                erp_status = "available"
-                erp_error_reason = "fallback_demo_after_external_error"
-            except HTTPException as exc:
-                if exc.status_code not in (403, 404):
-                    raise
-                provider = None
-            except (OSError, ValueError):
-                logger.exception("ERP demo fallback initialization failed")
-                provider = None
-                erp_status = "error"
-    as_of = requested_as_of or (provider.manifest["as_of_date"] if erp_status == "available" and provider else date.today().isoformat())
+        erp_status = "unavailable"
+    except (OSError, ValueError, ERPProviderError) as exc:
+        logger.warning("ERP provider initialization or connection failed")
+        erp_status = "error"
+        erp_error_reason = getattr(exc, "status", "initialization_failed")
+    metadata = provider.metadata if provider and erp_status == "available" else {
+        "source": "ERP", "provider": "external_erp_api" if selected_source == "external" else "demo_erp",
+        "generated_data": None, "version": None, "snapshot_id": None,
+        "erp_snapshot_as_of": None, "status": erp_status}
+    snapshot_as_of = metadata.get("erp_snapshot_as_of")
+    # Provider가 권장 분석 기준일을 제공하면 기본값으로 사용한다(시연 v5: analysis_as_of_date).
+    as_of = requested_as_of or metadata.get("analysis_as_of_date") or snapshot_as_of or date.today().isoformat()
+    if provider and erp_status == "available":
+        try:
+            provider.assert_analysis_date(as_of)
+        except ERPProviderError:
+            erp_status = "unavailable"
+            metadata["status"] = "unavailable"
+            erp_errors["snapshot"] = "historical_as_of_unsupported"
+    snapshot_date_supported = bool(provider and provider.supports_analysis_date(as_of))
     financial = {"status": "unavailable", "value": None, "as_of": as_of}
     if prefs.get("include_internal"):
         try:
@@ -108,35 +104,16 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
                     sales = rows
                 else:
                     operations[area] = rows
-            except ERPSnapshotExpired:
-                raise
-            except ERPIntegrationError as exc:
-                logger.exception("ERP data loading failed for area %s: %s", area, exc.kind)
-                erp_errors[area] = exc.kind
-            except (OSError, ValueError, KeyError, HTTPException):
-                logger.exception("ERP data loading failed for area %s", area)
+            except (OSError, ValueError, KeyError, HTTPException, ERPProviderError):
+                logger.warning("ERP data loading failed for area %s", area)
                 erp_errors[area] = "error"
     grouped = {}
     for row in finance + sales + [row for rows in operations.values() for row in rows]:
         grouped.setdefault(row["dataset_id"], []).append(row)
-    dataset_statuses = getattr(provider, "dataset_statuses", {}) if provider else {}
-    provider_generated = getattr(provider, "generated_data", True) if provider else None
-    if provider_kind == "demo_erp":
-        provider_generated = True
-
-    def dataset_notes(dataset_ids):
-        if not hasattr(provider, "dataset_notes"):
-            return []
-        return provider.dataset_notes(dataset_ids)
-
-    def dependent_status(value, dataset_ids, current):
-        if current == "error" or value is None:
-            return current
-        if any((dataset_statuses.get(ds) or {}).get("status") == "partial" for ds in dataset_ids):
-            return "partial"
-        return current
+    if erp_errors and metadata.get("status") == "available":
+        metadata["status"] = "partial"
     if (financial.get("value") and financial["value"]["net_income"] is None
-            and erp_status == "available" and as_of >= provider.manifest["as_of_date"]):
+            and selected_source == "demo" and erp_status == "available" and as_of >= snapshot_as_of):
         month = financial["period"]["from"][:7]
         internal = db.query(FinancialMonthly).filter_by(company_id=user.company_id, month=month).first()
         for item in grouped.get("income_statement_supplement", []):
@@ -154,56 +131,50 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
                     financial["limitations"].append("순이익에 ERP 시연 비영업·이자·세금 사용")
                 break
     minimum = context["settings"]["goals"]["minimum_operating_cash"]["value"]
-    common = data_metadata("ERP", "경영 분석", provider_kind, provider_generated, "calculated", "available", unit="KRW", currency="KRW")
+    common = data_metadata("ERP", "경영 분석", metadata.get("provider", "demo_erp"),
+                           metadata.get("generated_data"), "calculated", erp_status,
+                           unit="KRW", currency="KRW")
     def result(metric, value, status, unit, basis, limits):
         return {"company_id": user.company_id, "metric": metric, "value": value,
-                **common, "generated_data": provider_generated if value is not None else None,
+                **common, "generated_data": metadata.get("generated_data") if value is not None else None,
                 "unit": unit, "status": status, "as_of": as_of,
                 "period": {"from": as_of, "to": as_of}, "calculation_basis": basis,
-                "assumptions": [], "source_ref": metric, "limitations": list(limits)}
+                "assumptions": [], "source_ref": metric, "limitations": limits}
     cash = {}
     for scenario in ("confirmed", "base", "investment"):
         value = None
         status = erp_errors.get("cash_flow", erp_status if erp_status == "error" else "unavailable")
         try:
-            if "cash_flow_events" in grouped and as_of == provider.manifest["as_of_date"]:
+            if (provider and provider.supports_analysis("cash_flow") and "cash_flow_events" in grouped
+                    and snapshot_date_supported):
                 value = cash_forecast(grouped.get("cash_accounts", []), grouped["cash_flow_events"], as_of, minimum, scenario)
                 status = "partial" if value is not None else "unavailable"
         except (ValueError, KeyError, TypeError):
             status = "error"
-        status = dependent_status(value, ["cash_accounts", "cash_flow_events"], status)
-        cash[scenario] = result("cash_" + scenario, value, status, "KRW", "원화 일말 거래 합계", ["외화 결제 미반영", "일중 잔액 미확인", "계좌 기준일에만 계산", *dataset_notes(["cash_accounts", "cash_flow_events"])])
+        cash[scenario] = result("cash_" + scenario, value, status, "KRW", "원화 일말 거래 합계", ["외화 결제 미반영", "일중 잔액 미확인", "계좌 기준일에만 계산"])
         cash[scenario]["period"] = {"from": as_of, "to": (cash[scenario]["value"]["daily"][-1]["date"] if value is not None else None)}
         cash[scenario]["source_ref"] = ["cash_accounts", "cash_flow_events"]
-        cash[scenario]["debt_schedules"] = grouped.get("debt_schedules", [])
-        cash[scenario]["receivable_schedule"] = grouped.get("receivables", [])
-        cash[scenario]["payable_schedule"] = grouped.get("payables", [])
-        cash[scenario]["scheduled_obligations"] = grouped.get("scheduled_obligations", [])
-        cash[scenario]["cash_flow_includes"] = sorted({e.get("source_type") for e in grouped.get("cash_flow_events", [])})
+        cash[scenario]["debt_schedules"] = grouped.get("debt_schedules", []) if selected_source == "demo" else []
+        cash[scenario]["receivable_schedule"] = grouped.get("receivables", []) if selected_source == "demo" else []
+        cash[scenario]["payable_schedule"] = grouped.get("payables", []) if selected_source == "demo" else []
+        cash[scenario]["scheduled_obligations"] = grouped.get("scheduled_obligations", []) if selected_source == "demo" else []
+        cash[scenario]["cash_flow_includes"] = (sorted({e.get("source_type") for e in grouped.get("cash_flow_events", [])})
+                                                 if selected_source == "demo" else [])
     backlog = None
     sales_value = None
     order_status = erp_errors.get("orders", erp_status if erp_status == "error" else "unavailable")
     try:
         # 기록된 잔량은 패키지 기준일 스냅샷이므로 다른 날짜에 소급 사용하지 않는다.
-        if sales and as_of == provider.manifest["as_of_date"]:
+        if provider and provider.supports_analysis("orders") and sales and snapshot_date_supported:
             backlog = order_backlog(grouped.get("orders", []), grouped.get("order_lines"), as_of)
             sales_value = sales_report(grouped.get("orders"), grouped.get("order_lines"), grouped.get("deliveries"), as_of)
             order_status = "available" if backlog is not None and sales_value is not None else "partial"
     except (ValueError, KeyError, TypeError, ArithmeticError):
         order_status = "error"
-    order_status = dependent_status(backlog, ["orders", "order_lines"], order_status)
-    sales_status = dependent_status(sales_value, ["orders", "order_lines", "deliveries"], order_status)
-    if sales_value is not None and (dataset_statuses.get("deliveries") or {}).get("status") == "partial":
-        delivery_rows = grouped.get("deliveries", [])
-        if delivery_rows and any(row.get("order_line_id") is None or row.get("delivered_qty") is None for row in delivery_rows):
-            sales_value["delivery_on_time"] = {"on_time": None, "late": None, "count": None, "percent": None, "status": "unavailable"}
-            sales_value["delivery_monthly_punctuality"] = []
-            sales_value["delivery_monthly"] = []
-            sales_value["delivery_metrics_note"] = "라인별 배송 및 수량 미확보로 납품 실적·납기율은 계산하지 않았습니다."
-    backlog_result = result("order_backlog", backlog, order_status, "contract_currency", "기준일 확정 잔량 × 계약단가", dataset_notes(["orders", "order_lines"]))
+    backlog_result = result("order_backlog", backlog, order_status, "contract_currency", "기준일 확정 잔량 × 계약단가", [])
     backlog_result["source_ref"] = ["orders", "order_lines"]
     backlog_result["currency"] = None
-    sales_result = result("sales", sales_value, sales_status, "mixed", "확정일·납품일 기준, 통화별 집계", ["환율 환산 없음", "고객별 수주 변화는 월별 수주로 제공", *dataset_notes(["orders", "order_lines", "deliveries"])])
+    sales_result = result("sales", sales_value, order_status, "mixed", "확정일·납품일 기준, 통화별 집계", ["환율 환산 없음", "고객별 수주 변화는 월별 수주로 제공"])
     sales_result["currency"] = None
     sales_result["source_ref"] = ["orders", "order_lines", "deliveries"]
     extra = {}
@@ -213,20 +184,17 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
         ("liquidity", "lending_receivables_payables", liquidity_analysis, ["lending_receivables_payables"], ["채권채무 잔액과 일정의 원천 범위 차이", "기간 평균 잔액 및 신용 매출·매입 원천 미확보"]),
         ("foreign_exposure", "lending_receivables_payables", foreign_exposure_analysis, ["lending_receivables_payables", "orders", "purchasing_inventory_bom"], ["환율 미적용", "헤지 후 순노출 미확인", "발주상 미래 채무는 회계상 확정 미지급금과 다름"]),
     )
-    dataset_dependencies = {
-        "inventory": ["inventory", "materials", "bom", "purchase_orders", "receipts", "production_material_requirements", "production_plans", "order_lines", "orders"],
-        "production": ["production_history", "equipment_utilization", "production_plans", "quality_records"],
-        "liquidity": ["receivables", "payables", "loan_contracts", "debt_schedules", "balance_sheet_supplement"],
-        "foreign_exposure": ["foreign_exposures", "orders", "purchase_orders"],
-    }
     for name, area, calculate, dependencies, limits in specs:
         status = "unavailable"
         value = None
         if erp_status == "error" or any(dep in erp_errors for dep in dependencies):
             status = "error"
-        elif erp_status == "available" and as_of == provider.manifest["as_of_date"] and all(dep == "orders" and sales or dep in operations for dep in dependencies):
+        elif (provider and provider.supports_analysis("liquidity_receivables" if name == "liquidity" else name) and erp_status == "available"
+              and snapshot_date_supported
+              and all(dep == "orders" and sales or dep in operations for dep in dependencies)):
             try:
-                value = calculate(grouped, as_of)
+                value = (calculate(grouped, as_of, snapshot_as_of=snapshot_as_of)
+                         if name == "inventory" else calculate(grouped, as_of))
                 if name == "production" and value is not None:
                     plan_by_id = {row["plan_id"]: row for row in value["future_plans"]}
                     material_risks = []
@@ -247,52 +215,75 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
                                                                             for row in affected})})
                     value["material_shortage_risks"] = material_risks
                 status = "partial" if value is not None else "unavailable"
-                if name == "liquidity" and value is not None:
-                    value["generated_data"] = provider_generated
             except (ValueError, KeyError, TypeError, ArithmeticError):
                 status = "error"
-        status = dependent_status(value, dataset_dependencies[name], status)
-        entry = result(name, value, status, "mixed", "원천 데이터 기준일 및 통화·단위별 계산", [*limits, *dataset_notes(dataset_dependencies[name])])
+        entry = result(name, value, status, "mixed", "원천 데이터 기준일 및 통화·단위별 계산", limits)
         entry["currency"] = None
         entry["source_ref"] = dependencies
         if value is not None:
-            entry["period"] = {"from": as_of, "to": (date.fromisoformat(as_of) + timedelta(days=91)).isoformat()} if name != "production" else {"from": value["monthly"][0]["month"] if value.get("monthly") else None, "to": value.get("latest_completed_month")}
+            if name == "inventory":
+                inventory_snapshot = snapshot_as_of or as_of
+                entry["period"] = {"from": (date.fromisoformat(inventory_snapshot) + timedelta(days=1)).isoformat(), "to": (date.fromisoformat(inventory_snapshot) + timedelta(days=91)).isoformat()}
+                entry["analysis_as_of"] = as_of
+                entry["inventory_snapshot_as_of"] = inventory_snapshot
+            else:
+                entry["period"] = {"from": as_of, "to": (date.fromisoformat(as_of) + timedelta(days=91)).isoformat()} if name != "production" else {"from": value["monthly"][0]["month"] if value.get("monthly") else None, "to": value.get("latest_completed_month")}
         extra[name] = entry
     purchasing_status = "error" if erp_status == "error" or "purchasing_inventory_bom" in erp_errors else "unavailable"
     purchasing_value = None
-    if erp_status == "available" and as_of == provider.manifest["as_of_date"] and "purchasing_inventory_bom" in operations:
+    if (provider and provider.supports_analysis("purchasing") and erp_status == "available"
+            and snapshot_date_supported and "purchasing_inventory_bom" in operations):
         try:
             purchasing_value = purchasing_analysis(grouped, as_of)
             purchasing_status = "partial" if purchasing_value is not None else "unavailable"
         except (ValueError, KeyError, TypeError, ArithmeticError):
             purchasing_status = "error"
-    purchasing_status = dependent_status(purchasing_value, ["purchase_orders", "receipts", "suppliers", "inventory", "materials"], purchasing_status)
-    purchasing_result = result("purchasing", purchasing_value, purchasing_status, "mixed", "ERP 발주 금액 및 기준일 재고 평가", ["외화 발주는 원화 합계에서 제외", *dataset_notes(["purchase_orders", "receipts", "suppliers", "inventory", "materials"])])
+    purchasing_result = result("purchasing", purchasing_value, purchasing_status, "mixed", "ERP 발주 금액 및 기준일 재고 평가", ["외화 발주는 원화 합계에서 제외"])
     purchasing_result["source_ref"] = ["purchase_orders", "receipts", "suppliers", "inventory"]
     integrated_impacts = integrated_impact_analysis(
-        grouped, as_of, usdkrw, cash, extra.get("foreign_exposure", {}).get("value"),
+        grouped if selected_source == "demo" else {}, as_of, usdkrw, cash,
+        extra.get("foreign_exposure", {}).get("value") if selected_source == "demo" else None,
         extra.get("inventory", {}).get("value"),
         context["settings"]["goals"]["minimum_operating_cash"]["value"], related_indicators)
-    snapshot_as_of = provider.manifest["as_of_date"] if erp_status == "available" else None
-    if snapshot_as_of and as_of != snapshot_as_of:
+    if selected_source == "external":
+        integrated_impacts["generated_data"] = False
+        integrated_impacts["source"] = ["EXTERNAL"]
+    if snapshot_as_of and not snapshot_date_supported:
         for entry in [*cash.values(), backlog_result, sales_result, *extra.values()]:
             entry["limitations"].append(f"ERP 스냅샷 기준일 {snapshot_as_of}과 조회 기준일이 달라 계산할 수 없습니다.")
-    if provider is not None and hasattr(provider, "integration_metadata"):
-        erp_integration = provider.integration_metadata(erp_error_reason)
-    else:
-        erp_integration = {
-            "provider": provider_kind,
-            "status": "error" if erp_status == "error" else erp_status,
-            "error_reason": erp_error_reason,
-            "generated_data": provider_generated,
-            "generated_data_note": "기존 v4 데모 패키지" if provider_kind == "demo_erp" else "",
-            "snapshot_as_of": snapshot_as_of,
-            "dataset_summary": {},
-            "datasets": {},
-        }
-    erp_integration["area_errors"] = erp_errors
-    erp_integration["local_development_only"] = provider_kind == "external_erp"
-    return {"company_id": user.company_id, "as_of": as_of, "erp_snapshot_as_of": snapshot_as_of, "erp_integration": erp_integration, "financial": financial, "cash_flow": cash, "sales": sales_result, "purchasing": purchasing_result, "external_environment": external,
+    datasets = {}
+    if provider and erp_status == "available":
+        external_datasets = (getattr(provider, "capabilities_payload", None) or {}).get("datasets") or {}
+        for dataset_id, item in external_datasets.items():
+            if isinstance(item, dict):
+                datasets[dataset_id] = {
+                    "status": item.get("status", "unavailable"), "area": item.get("area"),
+                    "priority": item.get("priority"), "date_basis": item.get("date_basis"),
+                    "note": item.get("note"),
+                }
+        if not datasets and hasattr(provider, "_datasets"):
+            for item in provider._datasets():
+                datasets[item.get("dataset_id")] = {
+                    "status": "available", "area": item.get("area_key"),
+                    "priority": None, "date_basis": None,
+                    "note": item.get("assumption_or_relationship"),
+                }
+    dataset_summary = {}
+    for item in datasets.values():
+        status = item.get("status") or "unavailable"
+        dataset_summary[status] = dataset_summary.get(status, 0) + 1
+    erp_integration = {
+        "provider": metadata.get("provider"), "status": metadata.get("status", erp_status),
+        "error_reason": erp_error_reason, "generated_data": metadata.get("generated_data"),
+        "snapshot_as_of": snapshot_as_of, "dataset_summary": dataset_summary,
+        "datasets": datasets, "area_errors": erp_errors,
+    }
+    return {"company_id": user.company_id, "as_of": as_of, "erp_snapshot_as_of": snapshot_as_of,
+            "erp_integration": erp_integration,
+            "erp_source": {**metadata, "analysis_as_of": as_of, "selected_source": selected_source,
+                           "analysis_date_supported": snapshot_date_supported,
+                           "recommended_analysis_as_of": metadata.get("analysis_as_of_date") or snapshot_as_of},
+            "financial": financial, "cash_flow": cash, "sales": sales_result, "purchasing": purchasing_result, "external_environment": external,
             "integrated_impacts": integrated_impacts, "order_backlog": backlog_result, **extra,
             "limitations": [], "_grouped": grouped, "_minimum": minimum}
 
@@ -386,26 +377,28 @@ def build_management_analysis(db, user, requested_as_of=None, include_external=T
     settings = db.get(CompanyAnalysisSettings, user.company_id)
     signature = json.dumps({"company": {c.name: getattr(company, c.name) for c in company.__table__.columns},
                             "settings": {c.name: getattr(settings, c.name) for c in settings.__table__.columns} if settings else None}, default=str, sort_keys=True)
-    from .erp_demo_provider import PACKAGE_DIR
-    version = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in PACKAGE_DIR.glob('*.json'))
+    from .erp_demo_provider import PACKAGE_ROOT
+    package_dir = PACKAGE_ROOT / config.ERP_DEMO_VERSION
+    version = tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in package_dir.glob('*.json'))
+    erp_config = (config.ERP_DEMO_VERSION, config.ERP_API_BASE_URL,
+                  config.ERP_COMPANY_ID_MAP, hashlib.sha256(config.ERP_API_TOKEN.encode()).hexdigest())
     url = db.get_bind().url
     db_version = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in (Path(url.database), Path(str(url.database)+'-wal')) if p.is_file()) if url.drivername == 'sqlite' else ()
-    key = (str(url), user.id, user.company_id, user.is_active, requested_as_of, signature, version, db_version, config.IS_PROD, config.DEMO_EVENTS_ENABLED)
+    key = (str(url), user.id, user.company_id, user.is_active, requested_as_of, signature, version, db_version,
+           config.IS_PROD, config.DEMO_EVENTS_ENABLED, erp_config)
+    external_erp_mode = (settings.data_preferences or {}).get("erp_source", "demo") == "external" if settings else False
     with _CORE_LOCK:
         cached = _CORE_CACHE.get(key)
-        if not refresh and cached and monotonic() - cached[0] < 30:
+        if not external_erp_mode and not refresh and cached and monotonic() - cached[0] < 30:
             result = deepcopy(cached[1])
         else:
-            try:
-                result = _build_core(db, user, requested_as_of, False)
-            except ERPSnapshotExpired:
-                # 최신 스냅샷을 다시 읽고 한 번만 재시도한다.
-                result = _build_core(db, user, requested_as_of, False)
-            _CORE_CACHE[key] = (monotonic(), deepcopy(result))
-            actual_key = key[:4] + (result["as_of"],) + key[5:]
-            _CORE_CACHE[actual_key] = _CORE_CACHE[key]
-            while len(_CORE_CACHE) > 8:
-                _CORE_CACHE.popitem(last=False)
+            result = _build_core(db, user, requested_as_of, False)
+            if not external_erp_mode and result.get("erp_source", {}).get("status") == "available":
+                _CORE_CACHE[key] = (monotonic(), deepcopy(result))
+                actual_key = key[:4] + (result["as_of"],) + key[5:]
+                _CORE_CACHE[actual_key] = _CORE_CACHE[key]
+                while len(_CORE_CACHE) > 8:
+                    _CORE_CACHE.popitem(last=False)
     grouped = result.pop('_grouped')
     minimum = result.pop('_minimum')
     if include_external:
@@ -439,4 +432,6 @@ def build_management_analysis(db, user, requested_as_of=None, include_external=T
                     _EXTERNAL_CACHE.popitem(last=False)
         result['external_environment'] = external
         result['integrated_impacts'] = integrated_impact_analysis(grouped, result['as_of'], rate, result['cash_flow'], result['foreign_exposure']['value'], result['inventory']['value'], minimum, related)
+    from .analysis_engine import _management_risk_candidates
+    result['detected_risks'] = _management_risk_candidates(result)
     return result

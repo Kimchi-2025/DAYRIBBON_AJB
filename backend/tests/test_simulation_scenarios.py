@@ -77,8 +77,8 @@ def test_cash_baseline_changes_and_saved_result(client, owner_headers, viewer_he
                           headers=owner_headers).json()["cash_flow"]["base"]["value"]
     assert baseline["baseline"] == baseline["changed"]
     assert [{"date": r["date"], "balance": r["baseline"]} for r in baseline["series"]] == original["daily"]
-    assert baseline["baseline"]["minimum"] == original["minimum_balance"] == -2_482_000_000
-    assert baseline["baseline"]["required_liquidity"] == original["required_liquidity"] == 3_482_000_000
+    assert baseline["baseline"]["minimum"] == original["minimum_balance"] == -71_791_563
+    assert baseline["baseline"]["required_liquidity"] == original["required_liquidity"] == 1_071_791_563
 
     capex = baseline["options"]["capex_plan"][0]
     moved_collection = baseline["options"]["receivable"][0]
@@ -115,11 +115,11 @@ def test_inventory_and_external_sensitivity(client, owner_headers, monkeypatch):
     original = client.get("/api/management-analysis/summary?include_external=false&as_of=" + baseline["from"],
                           headers=owner_headers).json()["inventory"]["value"]
     copper = next(row for row in original if row["material_id"] == "M02")["scenarios"]["all_planned"]
-    assert baseline["changed"]["maximum_shortage"] == copper["maximum_shortage_qty"] == 679.5
+    assert baseline["changed"]["maximum_shortage"] == copper["maximum_shortage_qty"] == 1162.15
     assert baseline["changed"]["first_shortage"] == copper["first_shortage"]["date"]
     day = (date.fromisoformat(baseline["from"]) + timedelta(days=1)).isoformat()
     purchase = client.post(BASE + "/scenarios", headers=owner_headers, json={
-        "kind": "inventory", "material_id": "M02", "purchase": {"date": day, "quantity": 680}}).json()
+        "kind": "inventory", "material_id": "M02", "purchase": {"date": day, "quantity": 1200}}).json()
     assert purchase["changed"]["maximum_shortage"] == 0
     print("inventory", baseline["baseline"], purchase["changed"])
     receipt = baseline["options"]["receipts"][0]
@@ -171,6 +171,16 @@ def test_attach_simulations_to_existing_meeting_and_include_in_context(client, d
     assert precalc["kind"] == "cash" and precalc["strategy"]["issues"] == ["운영자금 부족"]
     assert precalc["baseline"] == precalc["changed"]
     assert precalc["initial_inputs"]["financing"] == cash["simulation_inputs"]["financing"]
+    # meeting_id만 지정해도 회의에 저장된 분석·전략 참조로 해석한다(저장 상세 진입 경로).
+    minimal = client.get(BASE + "/baseline", headers=owner_headers, params={"meeting_id": room_id}).json()
+    assert minimal["strategy"]["analysis_result_id"] == aid
+    assert minimal["strategy"]["strategy_id"] == cash["strategy_id"]
+    assert minimal["strategy"]["meeting_id"] == room_id
+    # 회의와 다른 분석·전략을 명시하면 기존처럼 거부한다.
+    assert client.get(BASE + "/baseline", headers=owner_headers,
+                      params={**link, "strategy_id": inventory["strategy_id"], "meeting_id": room_id}).status_code == 409
+    assert client.get(BASE + "/baseline", headers=owner_headers,
+                      params={"meeting_id": room_id, "analysis_result_id": aid + 1000}).status_code == 409
 
     calls = []
     monkeypatch.setattr(strategy_meeting.llm_provider, "LLM_API_KEY", "test")

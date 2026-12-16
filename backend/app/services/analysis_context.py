@@ -170,35 +170,6 @@ class UnconfiguredERPProvider:
                                            None, "observed", "not_connected")}
 
 
-def _erp_availability_sources():
-    """분석 설정 화면용 ERP 영역 상태. 행 데이터는 읽지 않고 capabilities만 확인한다."""
-    try:
-        from .erp_api_provider import ExternalERPProvider, external_erp_configured
-        if not external_erp_configured():
-            return UnconfiguredERPProvider().availability()
-        provider = ExternalERPProvider()
-        capabilities = provider.capabilities_only()
-        grouped = {key: [] for key in DATA_AREAS}
-        for meta in (capabilities.get("datasets") or {}).values():
-            if meta.get("area") in grouped:
-                grouped[meta["area"]].append(meta.get("status"))
-        rows = []
-        for area_key, area in DATA_AREAS.items():
-            statuses = grouped.get(area_key) or []
-            if not statuses or all(item == "unsupported" for item in statuses):
-                status = "unsupported"
-            elif any(item == "partial" for item in statuses) or "unsupported" in statuses:
-                status = "partial"
-            elif any(item == "available" for item in statuses):
-                status = "available"
-            else:
-                status = "unavailable"
-            rows.append(data_metadata("ERP", area, "external_erp", capabilities.get("generated_data"), "observed", status, source_ref=area_key) | {"area_key": area_key})
-        return rows
-    except Exception:
-        return [data_metadata("ERP", "ERP 연결", "external_erp", None, "observed", "error") | {"area_key": "connection"}]
-
-
 class DemoERPProvider:
     """주입된 시연 레코드만 반환하며 생성 여부를 항상 표시하는 provider."""
 
@@ -251,8 +222,10 @@ def _template_settings(company, saved):
     }
     prefs = dict(saved.data_preferences or {}) if saved else {}
     defaults = {"include_internal": True, "include_erp": False, "include_external": True,
-                "allow_generated_data": company.name.startswith("(데모)")}
+                "allow_generated_data": company.name.startswith("(데모)"), "erp_source": "demo"}
     defaults.update(prefs)
+    if defaults.get("erp_source") not in {"demo", "external"}:
+        defaults["erp_source"] = "demo"
     return {
         "template_id": chosen, "recommended_template_id": recommended,
         "sub_industry": saved.sub_industry if saved else "",
@@ -347,5 +320,25 @@ def build_analysis_context(db: Session, company_id: int):
             if key in TEMPLATES[template_settings["template_id"]]["kpis"]
         ],
         "data_sources": _internal_sources(db, company, company_id) + _external_sources(db, company_id)
-                        + _erp_availability_sources(),
+                        + _erp_sources(db, company, saved),
     }
+
+
+def _erp_sources(db, company, saved):
+    """명시적으로 허용한 데모 기업에만 ERP v4 연결 상태를 표시한다."""
+    from .. import config
+    from .erp_demo_provider import COMPANY_ID, COMPANY_NAME, VersionedDemoERPProvider
+
+    from .external_erp_provider import ExternalERPProvider
+
+    prefs = saved.data_preferences if saved and saved.data_preferences else {}
+    if prefs.get("erp_source", "demo") == "external":
+        return ExternalERPProvider.configuration_availability(
+            company.id, include_erp=prefs.get("include_erp") is True)
+    if (config.ERP_DEMO_ENABLED and company.id == COMPANY_ID and company.name == COMPANY_NAME
+            and prefs.get("include_erp") is True and prefs.get("allow_generated_data") is True):
+        try:
+            return VersionedDemoERPProvider().availability_for_company()
+        except (FileNotFoundError, ValueError):
+            pass
+    return UnconfiguredERPProvider().availability()

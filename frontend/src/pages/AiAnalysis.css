@@ -1,0 +1,127 @@
+/* AI 종합 경영 분석 — 경영 대시보드(Dashboard.css)와 같은 네이비·화이트 시각 언어를 사용한다. */
+.ana{--ana-ink:#0F172A;--ana-text:#334155;--ana-muted:#64748B;--ana-line:#E2E8F0;--ana-soft:#F8FAFC;color:var(--ana-ink);font-variant-numeric:tabular-nums}
+.ana-panel{background:#fff;border:1px solid var(--ana-line);border-radius:12px;box-shadow:0 2px 8px rgba(15,23,42,.04)}
+.ana-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 16px;font-size:12px;color:var(--ana-muted)}
+.ana-meta b{color:var(--ana-text);font-weight:600}
+.ana-meta__id{font-size:14px;font-weight:700;color:var(--ana-ink)}
+.ana-meta__tag{display:inline-flex;align-items:center;border-radius:999px;background:#F5F3FF;color:#6D28D9;padding:2px 8px;font-size:11px;font-weight:600}
+
+.ana-hero{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:0;overflow:hidden}
+.ana-hero__main{padding:20px 24px;background:linear-gradient(110deg,#14213D 0%,#1E3A6B 70%,#234782 100%);color:#fff}
+.ana-hero__eyebrow{font-size:12px;font-weight:600;color:#BFDBFE;letter-spacing:.02em}
+.ana-hero__text{margin-top:8px;font-size:14px;line-height:1.75;color:#E2E8F0;white-space:pre-wrap}
+.ana-hero__side{padding:18px 20px;display:flex;flex-direction:column;gap:12px;background:#fff}
+.ana-hero__side h3{font-size:13px;font-weight:700;color:var(--ana-ink)}
+.ana-decisions{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ana-decisions li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;font-size:12.5px;line-height:1.6;color:var(--ana-text)}
+.ana-decisions li>span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#EFF6FF;color:#1D4ED8;font-size:11px;font-weight:700}
+
+.ana-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.ana-kpi{min-width:0;padding:12px 14px;border:1px solid var(--ana-line);border-left:3px solid #CBD5E1;border-radius:10px;background:#fff}
+.ana-kpi--bad{border-left-color:#DC2626}.ana-kpi--good{border-left-color:#059669}
+.ana-kpi__name{font-size:12px;font-weight:600;color:var(--ana-text)}
+.ana-kpi__value{margin-top:6px;font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.2;color:var(--ana-ink);overflow-wrap:anywhere}
+.ana-kpi__value small{margin-left:3px;font-size:12px;font-weight:500;color:var(--ana-muted)}
+.ana-kpi__status{margin-top:6px;font-size:11.5px;line-height:1.5;color:#475569}
+
+.ana-signal{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;text-align:left;font-size:13px;line-height:1.5;border:1px solid}
+.ana-signal--risk{background:#FEF2F2;border-color:#FECACA;color:#7F1D1D}.ana-signal--opp{background:#ECFDF5;border-color:#A7F3D0;color:#064E3B}
+.ana-signal small{display:block;font-size:11px;font-weight:700;letter-spacing:.02em;opacity:.8}
+
+.ana-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.ana-section-head h2{font-size:17px;font-weight:700;color:var(--ana-ink)}
+.ana-section-head p{font-size:12px;color:var(--ana-muted)}
+
+.ana-tabs-nav{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:#E9EEF5;width:max-content;max-width:100%}
+.ana-tabs-nav button{height:34px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:#475569;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.ana-tabs-nav button[aria-pressed=true]{background:#fff;color:#1D4ED8;box-shadow:0 1px 4px rgba(15,23,42,.1)}
+.ana-tabs-nav button span{margin-left:5px;font-size:11px;color:#94A3B8;font-weight:600}
+/* 상단 주 탭 — 제목 아래 왼쪽 배치, 눈에 띄는 크기·브랜드 강조 */
+.ana-tabs-nav--primary{gap:4px;padding:4px;border-radius:12px}
+.ana-tabs-nav--primary button{height:42px;padding:0 20px;font-size:14.5px;font-weight:700}
+.ana-tabs-nav--primary button[aria-pressed=true]{background:var(--color-brand-600,#4f46a8);color:#fff;box-shadow:0 2px 8px rgba(79,70,168,.28)}
+.ana-tabs-nav--primary button[aria-pressed=true] span{color:#dcd9f5}
+
+.ana-chart{min-width:0;margin:0;padding:16px 18px;background:#fff;border:1px solid var(--ana-line);border-radius:12px;display:flex;flex-direction:column}
+.ana-chart__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.ana-chart__head figcaption{font-size:15px;font-weight:700;color:var(--ana-ink)}
+.ana-chart__head p{margin-top:3px;font-size:11.5px;line-height:1.5;color:var(--ana-muted)}
+.ana-chart__body{min-width:0;flex:1}
+.ana-chart__insight{margin-top:10px;padding:8px 10px;border-radius:8px;background:#F1F5F9;font-size:12.5px;line-height:1.6;color:#1E293B}
+.ana-chart__note{margin-top:6px;font-size:11px;color:var(--ana-muted)}
+.ana-chart__foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-top:10px;padding-top:8px;border-top:1px solid #F1F5F9;font-size:11px;color:var(--ana-muted)}
+.ana-chart__foot details summary{cursor:pointer;color:#475569}
+.ana-chart__foot details ul{margin:6px 0 0;padding-left:16px}.ana-chart__foot code{font-size:10.5px;color:#334155;word-break:break-all}
+.ana-chart__foot details p{margin-top:4px;font-size:10.5px}
+.ana-chart .dash-cash-summary{margin-bottom:6px}.ana-chart .dash-cash-summary strong{font-size:18px}.ana-chart .dash-cash-summary .cash-date{font-size:15px}
+.ana-chart .finance-donut{width:min(170px,100%);height:170px}
+.ana-chart .dash-trend-chart{position:relative;padding-top:18px}
+.ana-tabs{display:flex;padding:2px;border-radius:8px;background:#F1F5F9}.ana-tabs button[aria-pressed=true]{background:#fff;color:#1D4ED8;font-weight:600}
+.ana-select{height:30px;border:1px solid #CBD5E1;border-radius:6px;padding:0 8px;font-size:12px;color:#334155;background:#fff}
+.ana-cash-strip{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:4px;font-size:12px;color:var(--ana-muted)}.ana-cash-strip b{margin-left:4px;color:var(--ana-ink)}
+.ana-h-200{height:200px}.ana-h-220{height:220px}.ana-h-240{height:240px}
+.ana-unavailable{padding:14px 16px;border:1px dashed #CBD5E1;border-radius:12px;background:var(--ana-soft);font-size:12px;color:var(--ana-muted);line-height:1.6}
+.ana-unavailable strong{display:block;margin-bottom:2px;font-size:13px;color:#334155}.ana-unavailable__next{color:#1D4ED8}
+.ana-mini-table{width:100%;border-collapse:collapse;font-size:12px}
+.ana-mini-table th{padding:6px 8px;text-align:left;font-weight:600;color:var(--ana-muted);border-bottom:1px solid var(--ana-line);background:var(--ana-soft);white-space:nowrap}
+.ana-mini-table td{padding:6px 8px;border-bottom:1px solid #F1F5F9;color:var(--ana-text);vertical-align:top}
+
+.ana-issue{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;padding:18px 20px}
+.ana-issue--solo{grid-template-columns:minmax(0,1fr)}
+.ana-issue__top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.ana-issue__title{font-size:16px;font-weight:700;line-height:1.45;color:var(--ana-ink)}
+.ana-pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700}
+.ana-pill--high{background:#FEE2E2;color:#B91C1C}.ana-pill--medium{background:#FEF3C7;color:#92400E}.ana-pill--low{background:#F1F5F9;color:#475569}
+.ana-label{font-size:11px;font-weight:700;color:var(--ana-muted);letter-spacing:.02em}
+.ana-facts{margin:4px 0 0;padding-left:16px;list-style:disc;font-size:12.5px;line-height:1.65;color:var(--ana-text)}
+.ana-action{padding:10px 12px;border-radius:8px;background:#EFF6FF;border:1px solid #DBEAFE;font-size:12.5px;line-height:1.6;color:#1E3A8A}
+.ana-timing{display:flex;gap:8px;padding:8px 10px;border-radius:8px;background:#FFFBEB;font-size:12px;line-height:1.55;color:#78350F}
+.ana-more summary{cursor:pointer;font-size:12px;font-weight:600;color:#1D4ED8}
+
+.ana-domain-nav{position:sticky;top:-24px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;background:#F1F5F9}
+.ana-domain-nav a{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border:1px solid var(--ana-line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;color:#334155;text-decoration:none}
+.ana-domain-nav a i{width:7px;height:7px;border-radius:50%;background:#94A3B8}
+.ana-dot--material_issue,.ana-dot--critical,.ana-dot--risk{background:#DC2626!important}.ana-dot--watch,.ana-dot--warning{background:#D97706!important}.ana-dot--good,.ana-dot--stable,.ana-dot--normal{background:#059669!important}
+.ana-domain{scroll-margin-top:56px;padding:20px 22px}
+.ana-domain__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;padding-bottom:12px;border-bottom:1px solid #F1F5F9}
+.ana-domain__head h3{font-size:18px;font-weight:700;color:var(--ana-ink)}
+.ana-domain__kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:14px 0}
+.ana-domain__kpi{padding:10px 12px;border-radius:8px;background:var(--ana-soft)}
+.ana-domain__kpi small{display:block;font-size:11.5px;color:var(--ana-muted)}
+.ana-domain__kpi strong{display:block;margin-top:3px;font-size:17px;font-weight:700;color:var(--ana-ink)}
+.ana-domain__kpi span{display:block;margin-top:2px;font-size:11px;color:#475569}
+.ana-domain__kpi--bad strong{color:#B91C1C}.ana-domain__kpi--warn strong{color:#B45309}
+.ana-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.ana-span-2{grid-column:1/-1}
+.ana-analysis{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;margin-top:14px;padding:14px 16px;border-radius:10px;background:#F8FAFC;border:1px solid #EEF2F7}
+.ana-analysis p{font-size:13px;line-height:1.75;color:var(--ana-text)}
+.ana-analysis ul{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.ana-analysis li{font-size:12.5px;line-height:1.6;color:var(--ana-text)}.ana-analysis li b{color:var(--ana-ink)}
+
+.ana-outlook{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;padding:16px 18px;border-left:4px solid}
+.ana-outlook--risk{border-left-color:#DC2626}.ana-outlook--opp{border-left-color:#059669}
+.ana-strategy{padding:18px 20px}
+.ana-strategy__grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.ana-strategy__cell{padding:10px 12px;border-radius:8px;background:var(--ana-soft);font-size:12.5px;line-height:1.6;color:var(--ana-text)}
+.ana-steps{counter-reset:s;margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.ana-steps li{counter-increment:s;display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;font-size:12.5px;line-height:1.65;color:var(--ana-text)}
+.ana-steps li:before{content:counter(s);width:20px;height:20px;border-radius:6px;display:grid;place-items:center;background:#E0E7FF;color:#3730A3;font-size:11px;font-weight:700}
+.ana-alt-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.ana-alt-table th,.ana-alt-table td{padding:10px 12px;border-bottom:1px solid #F1F5F9;text-align:left;vertical-align:top;line-height:1.6}
+.ana-alt-table th{width:30%;font-weight:600;color:var(--ana-ink);background:#F8FAFC}
+.ana-recommend{padding:12px 14px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;font-size:13px;line-height:1.65;color:#1E3A8A}
+
+@media (max-width:1500px){.ana-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ana-strategy__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.ana-hero,.ana-issue,.ana-outlook,.ana-analysis{grid-template-columns:minmax(0,1fr)}.ana-grid-2{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.ana-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ana-strategy__grid{grid-template-columns:minmax(0,1fr)}}
+
+/* 공통 대응 긴급도 — 경영 중요도와 별개(긴급>우선>집중관리>관찰>정상>자료부족) */
+.ana-kpi--urgent{border-left-color:#DC2626}.ana-kpi--priority{border-left-color:#EA580C}.ana-kpi--attention{border-left-color:#D97706}.ana-kpi--observe{border-left-color:#94A3B8}.ana-kpi--ok{border-left-color:#0D9488}.ana-kpi--insufficient{border-left-color:#CBD5E1}
+.prio{display:inline-flex;align-items:center;gap:3px;margin-top:6px;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap}
+.ana-issue__top .prio,.ana-strategy .prio{margin-top:0}
+.prio--urgent{background:#FEE2E2;color:#B91C1C}
+.prio--priority{background:#FFEDD5;color:#C2410C}
+.prio--attention{background:#FEF3C7;color:#92400E}
+.prio--observe{background:#F1F5F9;color:#475569}
+.prio--ok{background:#CCFBF1;color:#0F766E}
+.prio--insufficient{background:#F8FAFC;color:#64748B;border:1px dashed #94A3B8}

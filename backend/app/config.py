@@ -53,6 +53,19 @@ SEED_DEMO = os.getenv("SEED_DEMO", _seed_default) == "1" and not IS_PROD
 # 데모 전용 라우터 노출 여부. 실서비스에서는 반드시 0 (실데이터 오염 방지)
 DEMO_EVENTS_ENABLED = os.getenv("DEMO_EVENTS_ENABLED", _seed_default) == "1" and not IS_PROD
 
+# ERP v4 시연용 생성 데이터는 별도 운영 opt-in을 사용하며 로컬 기본 동작은 유지한다.
+ERP_DEMO_ENABLED = os.getenv("ERP_DEMO_ENABLED", _seed_default) == "1"
+ERP_DEMO_VERSION = os.getenv("ERP_DEMO_VERSION", "v4").strip().lower()
+ERP_API_ENABLED = os.getenv("ERP_API_ENABLED", "0") == "1"
+ERP_API_BASE_URL = os.getenv("ERP_API_BASE_URL", "").strip().rstrip("/")
+ERP_API_TOKEN = os.getenv("ERP_API_TOKEN", "")
+ERP_COMPANY_ID_MAP = os.getenv("ERP_COMPANY_ID_MAP", "{}")
+# 레거시 로컬 연동 호환용 단일 워크스페이스 ID. 신규 연동은 ERP_COMPANY_ID_MAP을 사용한다.
+ERP_API_COMPANY_ID = os.getenv("ERP_API_COMPANY_ID", "")
+ERP_API_TIMEOUT_SEC = float(os.getenv("ERP_API_TIMEOUT_SEC", "10"))
+ERP_API_SNAPSHOT_REFRESH_SEC = int(os.getenv("ERP_API_SNAPSHOT_REFRESH_SEC", "300"))
+ERP_API_FALLBACK_DEMO = os.getenv("ERP_API_FALLBACK_DEMO", "0") == "1"
+
 # --- LLM 분석 모듈 (미연결 시 규칙 기반 엔진으로 폴백) ---
 # 지원: 호환 OpenAI API 엔드포인트 (예: Ollama, OpenRouter, vLLM)
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
@@ -76,16 +89,6 @@ DART_API_KEY = os.getenv("DART_API_KEY", "")      # DART 전자공시 (미구현
 NEWS_API_KEY = os.getenv("NEWS_API_KEY", "")      # 뉴스 검색 API (RSS 수집에는 불필요)
 FINANCE_API_BASE_URL = os.getenv("FINANCE_API_BASE_URL", "http://127.0.0.1:8002").rstrip("/")
 
-# 실제 ERP 읽기 전용 연동 (로컬 개발용). 토큰은 서버 환경변수에만 둔다.
-ERP_API_ENABLED = os.getenv("ERP_API_ENABLED", "0") == "1"
-ERP_API_BASE_URL = os.getenv("ERP_API_BASE_URL", "").rstrip("/")
-ERP_API_TOKEN = os.getenv("ERP_API_TOKEN", "")
-ERP_API_COMPANY_ID = os.getenv("ERP_API_COMPANY_ID", "")
-ERP_API_TIMEOUT_SEC = int(os.getenv("ERP_API_TIMEOUT_SEC", "10"))
-# ERP 스냅샷 TTL은 서버에서 600초. 클라이언트는 더 짧게 재확인한다.
-ERP_API_SNAPSHOT_REFRESH_SEC = int(os.getenv("ERP_API_SNAPSHOT_REFRESH_SEC", "300"))
-# 실제 ERP가 설정됐는데 실패했을 때 v4 데모로 대체할지 여부. 기본은 대체하지 않음.
-ERP_API_FALLBACK_DEMO = os.getenv("ERP_API_FALLBACK_DEMO", "0") == "1"
 
 # 수집 주기·타임아웃
 COLLECT_INTERVAL_SEC = int(os.getenv("COLLECT_INTERVAL_SEC", str(6 * 3600)))
