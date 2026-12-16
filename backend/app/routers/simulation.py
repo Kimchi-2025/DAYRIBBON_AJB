@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import WRITE_ROLES, get_current_user
-from ..models import Company, Membership, SimulationRun, User
+from ..models import Company, MeetingSimulation, Membership, SimulationRun, User
 from ..schemas import SimulationParams
 from ..services.simulation import run_simulation
 from ..services import simulation_links, simulation_scenarios as scenarios, simulation_strategy, strategy_meeting
@@ -53,10 +53,13 @@ def _membership(db, user, save=False):
 
 
 def _strategy_link(db, user, analysis_id, strategy_id, meeting_id):
+    if meeting_id:
+        # 지정되지 않은 참조는 회의에 저장된 것으로 보충한다(불일치·권한 검증은 유지).
+        meeting = simulation_links.checked_meeting(db, user, meeting_id, analysis_id, strategy_id)
+        analysis_id = meeting.analysis_result_id if analysis_id is None else analysis_id
+        strategy_id = meeting.strategy_id if strategy_id is None else strategy_id
     if strategy_id and analysis_id is None:
         raise HTTPException(422, "전략의 분석 결과를 지정하세요.")
-    if meeting_id:
-        simulation_links.checked_meeting(db, user, meeting_id, analysis_id, strategy_id)
     if not analysis_id:
         return None, None
     analysis = strategy_meeting.analysis_for(db, user.company_id, analysis_id)
@@ -200,4 +203,7 @@ def saved(run_id: int, user: User = Depends(get_current_user), db: Session = Dep
     row = db.query(SimulationRun).filter_by(id=run_id, company_id=user.company_id).first()
     if not row or not simulation_links.can_read_run(db, user, row):
         raise HTTPException(404, "저장된 시뮬레이션을 찾을 수 없습니다.")
-    return {**row.result, "id": row.id, "created_at": row.created_at}
+    attached = [m.meeting_id for m in db.query(MeetingSimulation)
+                .filter_by(simulation_id=row.id).all()]
+    return {**row.result, "id": row.id, "created_at": row.created_at,
+            "meeting_ids": attached}

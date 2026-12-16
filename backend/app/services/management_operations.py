@@ -30,20 +30,25 @@ def _ratio(a, b):
     return float(a / b * 100) if b else None
 
 
-def inventory_analysis(g, as_of):
+def inventory_analysis(g, as_of, snapshot_as_of=None):
     required = ("inventory", "materials", "bom", "purchase_orders", "receipts", "production_material_requirements", "production_plans", "order_lines", "orders")
     if any(k not in g for k in required):
         return None
+    snapshot_date = snapshot_as_of or as_of
+    analysis_dt = date.fromisoformat(as_of)
+    snapshot_dt = date.fromisoformat(snapshot_date)
+    if (analysis_dt - snapshot_dt).days not in (0, 1):
+        raise ValueError("재고 스냅샷은 분석일 당일 또는 전일 마감만 지원합니다")
     materials = {x["material_id"]: x for x in g["materials"]}
     plans = {x["plan_id"]: x for x in g["production_plans"]}
     lines = {x["order_line_id"]: x for x in g["order_lines"]}
     orders = {x["order_id"]: x for x in g["orders"]}
     bom = {(x["product_id"], x["material_id"]): x for x in g["bom"]}
-    end = (date.fromisoformat(as_of) + timedelta(days=91)).isoformat()
+    end = (snapshot_dt + timedelta(days=91)).isoformat()
     results = []
     for stock in g["inventory"]:
         mid = stock["material_id"]
-        if stock.get("as_of") != as_of or mid not in materials:
+        if stock.get("as_of") != snapshot_date or mid not in materials:
             raise ValueError("재고 기준일 또는 자재 정보가 일치하지 않습니다")
         material = materials[mid]
         on_hand, reserved = _d(stock["on_hand_qty"]), _d(stock["reserved_qty"])
@@ -60,7 +65,8 @@ def inventory_analysis(g, as_of):
                 raise ValueError("BOM·계획·예약 수량이 일치하지 않습니다")
         if sum((_d(x.get("reserved_qty")) for x in demands), Decimal(0)) != reserved:
             raise ValueError("예약재고 연결 합계가 일치하지 않습니다")
-        incoming = [r for r in g["receipts"] if r["material_id"] == mid and r.get("status") == "expected" and as_of < r.get("expected_date", "") <= end]
+        incoming = [r for r in g["receipts"] if r["material_id"] == mid and r.get("status") == "expected" and snapshot_date < r.get("expected_date", "") <= end]
+        received_after_snapshot = [r for r in g["receipts"] if r["material_id"] == mid and r.get("status") == "received" and snapshot_date < r.get("received_date", "") <= end and r.get("received_qty") is not None]
         open_pos, prices = [], []
         for po in g["purchase_orders"]:
             if po.get("material_id") != mid or po.get("order_date", "") > as_of:
@@ -77,6 +83,8 @@ def inventory_analysis(g, as_of):
             changes = defaultdict(Decimal)
             for receipt in incoming:
                 changes[receipt["expected_date"]] += _d(receipt["expected_qty"])
+            for receipt in received_after_snapshot:
+                changes[receipt["received_date"]] += _d(receipt["received_qty"])
             selected = []
             for req in demands:
                 plan = plans.get(req["plan_id"])
@@ -90,7 +98,7 @@ def inventory_analysis(g, as_of):
                 if scope == "confirmed" and not confirmed:
                     continue
                 day = plan["week_start"]
-                if as_of < day <= end:
+                if snapshot_date < day <= end:
                     changes[day] -= _d(req["required_qty"])
                     selected.append((req, plan, order, confirmed))
             balance = on_hand
@@ -111,7 +119,7 @@ def inventory_analysis(g, as_of):
                        for r, p, o, c in selected if p["week_start"] in shortage_dates]
             safety_top_up = max(Decimal(0), safety - min([on_hand] + [_d(x["balance"]) for x in trajectory]))
             scenarios[scope] = {"demand_qty": _n(sum((_d(r["required_qty"]) for r, _, _, _ in selected), Decimal(0))), "trajectory": trajectory, "first_shortage": first, "maximum_shortage_qty": _n(shortage), "safety_stock_top_up_qty": _n(safety_top_up), "purchase_required_qty": _n(purchase), "purchase_basis": {"first_shortage_qty": first["shortage_qty"] if first else 0, "maximum_shortage_qty": _n(shortage), "safety_stock_top_up_qty": _n(safety_top_up), "unrounded_purchase_qty": _n(shortage), "pack_size": _n(pack), "rounded_purchase_qty": _n(purchase), "includes_safety_stock": False}, "affected_work_orders": impacts, "assumption": "현재고 전체를 해당 시나리오에 사용하며 다른 수요에 예약된 재고의 전용 제한은 반영하지 않음"}
-        results.append({"material_id": mid, "material_name": material.get("material_name"), "unit": stock["unit"], "purchase_unit": material["purchase_pack_unit"], "pack_size": _n(_d(material["purchase_pack_size"])), "on_hand_qty": _n(on_hand), "reserved_qty": _n(reserved), "available_qty": _n(available), "safety_stock_qty": _n(safety), "safety_shortage_qty": _n(max(Decimal(0), safety-available)), "open_purchase_orders": open_pos, "expected_receipts": incoming, "purchase_price_history": prices, "supplier_id": material.get("supplier_id"), "lead_days": material.get("supplier_lead_days"), "historical_inventory_quality": "error" if any(_d(x.get("opening_qty")) < 0 for x in g.get("inventory_opening", []) if x.get("material_id") == mid) else "not_checked", "historical_inventory_restrictions": ["음수 기초재고: 과거 재고 회전율 등 산출에 사용하지 않음"] if any(_d(x.get("opening_qty")) < 0 for x in g.get("inventory_opening", []) if x.get("material_id") == mid) else [], "scenarios": scenarios})
+        results.append({"analysis_as_of": as_of, "inventory_snapshot_as_of": snapshot_date, "forecast_from": (snapshot_dt + timedelta(days=1)).isoformat(), "forecast_to": end, "received_after_snapshot": received_after_snapshot, "material_id": mid, "material_name": material.get("material_name"), "unit": stock["unit"], "purchase_unit": material["purchase_pack_unit"], "pack_size": _n(_d(material["purchase_pack_size"])), "on_hand_qty": _n(on_hand), "reserved_qty": _n(reserved), "available_qty": _n(available), "safety_stock_qty": _n(safety), "safety_shortage_qty": _n(max(Decimal(0), safety-available)), "open_purchase_orders": open_pos, "expected_receipts": incoming, "purchase_price_history": prices, "supplier_id": material.get("supplier_id"), "lead_days": material.get("supplier_lead_days"), "historical_inventory_quality": "error" if any(_d(x.get("opening_qty")) < 0 for x in g.get("inventory_opening", []) if x.get("material_id") == mid) else "not_checked", "historical_inventory_restrictions": ["음수 기초재고: 과거 재고 회전율 등 산출에 사용하지 않음"] if any(_d(x.get("opening_qty")) < 0 for x in g.get("inventory_opening", []) if x.get("material_id") == mid) else [], "scenarios": scenarios})
     return results
 
 
@@ -263,28 +271,55 @@ def foreign_exposure_analysis(g, as_of, exchange_rate: ExchangeRateInput | None 
         return None
     orders = {o["order_id"]: o for o in g["orders"]}
     purchases = {p["purchase_order_id"]: p for p in g["purchase_orders"]}
-    totals = defaultdict(lambda: {"confirmed_receivable": Decimal(0), "planned_receivable": Decimal(0), "confirmed_payable": Decimal(0), "planned_payable": Decimal(0)})
+    receivables = {r.get("invoice_id"): r for r in g.get("receivables", [])}
+    lines_by_order = defaultdict(list)
+    for line in g.get("order_lines", []):
+        lines_by_order[line.get("order_id")].append(line)
+    totals = defaultdict(lambda: {"confirmed_receivable": Decimal(0), "planned_receivable": Decimal(0),
+                                  "confirmed_unshipped_order": Decimal(0), "planned_unshipped_order": Decimal(0),
+                                  "confirmed_payable": Decimal(0), "planned_payable": Decimal(0)})
     schedule = []
     weekly = defaultdict(Decimal)
     end = (date.fromisoformat(as_of) + timedelta(days=91)).isoformat()
     for row in g["foreign_exposures"]:
         kind = row.get("exposure_type", "")
-        side = "receivable" if "receivable" in kind else "payable" if "payable" in kind else None
+        if kind in {"accounts_receivable", "contracted_receivable", "planned_receivable"}:
+            side = "receivable"
+        elif kind == "unshipped_confirmed_order":
+            side = "unshipped_order"
+        elif "payable" in kind:
+            side = "payable"
+        else:
+            side = None
         if not side or not row.get("contract_currency"):
-            raise ValueError("외화 계약 유형이나 통화가 없습니다")
+            raise ValueError("외화 계약 유형 또는 통화가 없습니다")
         status = "planned" if "planned" in row.get("status", "") else "confirmed" if "confirmed" in row.get("status", "") else None
         if status is None:
-            raise ValueError("외화 계약 상태가 확인되지 않습니다")
+            raise ValueError("외화 계약 상태를 확인할 수 없습니다")
         amount = _d(row.get("amount_contract_currency"))
         currency = row["contract_currency"]
-        if row.get("source_order_id"):
+        if kind == "accounts_receivable":
+            invoice = receivables.get(row.get("source_receivable_id"))
+            order = orders.get(row.get("source_order_id"))
+            if (not invoice or not order or invoice.get("source_order_id") != order["order_id"]
+                    or invoice.get("currency") != currency or invoice.get("customer_id") != row.get("customer_id")
+                    or _d(invoice.get("remaining_amount", 0)) != amount or amount <= 0):
+                raise ValueError("외화 매출채권 원천 연결이 일치하지 않습니다")
+        elif row.get("source_order_id"):
             order = orders.get(row["source_order_id"])
-            if not order or order.get("currency") != currency or order.get("customer_id") != row.get("customer_id") or _d(order.get("total_amount")) != amount:
-                raise ValueError("외화 매출 계약 연결이 일치하지 않습니다")
+            if not order or order.get("currency") != currency or order.get("customer_id") != row.get("customer_id"):
+                raise ValueError("외화 매출 계약 원천 연결이 일치하지 않습니다")
+            if kind == "unshipped_confirmed_order":
+                confirmed = order.get("confirmed") is True and bool(order.get("confirmation_date")) and order["confirmation_date"] <= as_of and order.get("status") != "cancelled"
+                expected = sum((_d(line.get("remaining_qty", 0)) * _d(line.get("unit_price", 0)) for line in lines_by_order[order["order_id"]]), Decimal(0))
+                if not confirmed or status != "confirmed" or expected != amount or amount <= 0:
+                    raise ValueError("미납품 확정 주문 외화 잔액이 일치하지 않습니다")
+            elif _d(order.get("total_amount")) != amount:
+                raise ValueError("외화 매출 계약 금액이 일치하지 않습니다")
         elif row.get("purchase_order_id"):
             po = purchases.get(row["purchase_order_id"])
             if not po or po.get("currency") != currency or _d(po.get("amount_contract_currency")) != amount:
-                raise ValueError("외화 구매 계약 연결이 일치하지 않습니다")
+                raise ValueError("외화 구매 계약 원천 연결이 일치하지 않습니다")
         else:
             raise ValueError("외화 계약 원천 참조가 없습니다")
         totals[currency][status + "_" + side] += amount
@@ -292,13 +327,25 @@ def foreign_exposure_analysis(g, as_of, exchange_rate: ExchangeRateInput | None 
         if as_of < settlement <= end:
             offset = (date.fromisoformat(settlement) - date.fromisoformat(as_of)).days
             weekly[(currency, (offset - 1) // 7 + 1, status, side)] += amount
-        schedule.append({"exposure_id": row["exposure_id"], "currency": currency, "amount": _n(amount), "side": side, "status": status, "settlement_date": row.get("expected_settlement_date"), "within_13_weeks": as_of < (row.get("expected_settlement_date") or "") <= end, "source_order_id": row.get("source_order_id"), "purchase_order_id": row.get("purchase_order_id"), "hedge_status": row.get("hedge_status")})
+        schedule.append({"exposure_id": row["exposure_id"], "exposure_type": kind, "currency": currency,
+                         "amount": _n(amount), "side": side, "status": status,
+                         "settlement_date": row.get("expected_settlement_date"),
+                         "within_13_weeks": as_of < settlement <= end,
+                         "source_order_id": row.get("source_order_id"),
+                         "source_receivable_id": row.get("source_receivable_id"),
+                         "purchase_order_id": row.get("purchase_order_id"),
+                         "hedge_status": row.get("hedge_status")})
     summary = []
     for currency, values in sorted(totals.items()):
-        summary.append({"currency": currency, **{k: _n(v) for k, v in values.items()}, "confirmed_gross_net": _n(values["confirmed_receivable"] - values["confirmed_payable"]), "planned_gross_net": _n(values["planned_receivable"] - values["planned_payable"]), "hedged_net": None})
+        summary.append({"currency": currency, **{k: _n(v) for k, v in values.items()},
+                        "confirmed_gross_net": _n(values["confirmed_receivable"] - values["confirmed_payable"]),
+                        "planned_gross_net": _n(values["planned_receivable"] - values["planned_payable"]),
+                        "hedged_net": None})
     return {"currencies": summary, "settlements": schedule,
-            "weekly_settlements": [{"currency": c, "week": w, "status": s, "side": side, "amount": _n(value)} for (c, w, s, side), value in sorted(weekly.items())],
-            "exchange_rate_input": {**asdict(exchange_rate or ExchangeRateInput()), "value": str(exchange_rate.value) if exchange_rate and exchange_rate.value is not None else None},
+            "weekly_settlements": [{"currency": c, "week": w, "status": s, "side": side, "amount": _n(value)}
+                                   for (c, w, s, side), value in sorted(weekly.items())],
+            "exchange_rate_input": {**asdict(exchange_rate or ExchangeRateInput()),
+                                    "value": str(exchange_rate.value) if exchange_rate and exchange_rate.value is not None else None},
             "exchange_rate_applied": False}
 
 

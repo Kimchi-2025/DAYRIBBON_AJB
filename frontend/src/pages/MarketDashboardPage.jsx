@@ -148,6 +148,17 @@ const volumeBuckets = (data, domain, bins = 120) => {
   return result;
 };
 const timeText = value => !value ? '관측 없음' : value.length === 10 ? value : `${new Date(value).toLocaleString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false})} KST`;
+const observationIsStale = item => {
+  const stamp = Date.parse(item?.latestTime);
+  if (!Number.isFinite(stamp)) return false;
+  const cadence = `${item?.cadence || ''} ${item?.frequency || ''}`;
+  const maxAge = cadence.includes('1초') ? 60_000 : cadence.includes('1시간') ? 2 * 86400000
+    : cadence.includes('분기') || cadence.includes('quarterly') ? 200 * 86400000
+    : cadence.includes('월') || cadence.includes('monthly') ? 100 * 86400000
+    : cadence.includes('주') || cadence.includes('weekly') ? 28 * 86400000
+    : cadence.includes('일') || cadence.includes('daily') ? 7 * 86400000 : 30 * 86400000;
+  return Date.now() - stamp > maxAge;
+};
 const indicatorInfo = row => INDICATORS[row.indicator_id] || (row.name_ko
   ? {name: row.name_ko, englishName: row.name_en, group: row.group, category: row.category,
     unit: row.unit, search: row.name_en, rate: row.rate, seasonalAdjustment: row.seasonal_adjustment}
@@ -325,10 +336,21 @@ function RelatedPicker({anchorId, catalog, ids, slot, position, onChoose, onClos
   </div>, document.body);
 }
 
-const RelatedCharts = React.memo(function RelatedCharts({anchorId, catalog, ids, markets, miniSeries, range, onSelect, onReplace}) {
+const RelatedCharts = React.memo(function RelatedCharts({anchorId, catalog, ids, markets, miniSeries, range, onSelect, onReplace, onLoad}) {
   const [picker, setPicker] = useState(null);
+  const root = useRef(null);
   const closePicker = useCallback(() => setPicker(null), []);
   useEffect(() => closePicker(), [anchorId, closePicker]);
+  useEffect(() => {
+    const node = root.current;
+    if (!node) return;
+    if (!('IntersectionObserver' in window)) { onLoad(); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { onLoad(); observer.disconnect(); }
+    }, {rootMargin: '120px'});
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [anchorId, onLoad]);
   const openPicker = (slot, event) => {
     if (picker?.slot === slot) { closePicker(); return; }
     const rect = event.currentTarget.getBoundingClientRect();
@@ -358,7 +380,7 @@ const RelatedCharts = React.memo(function RelatedCharts({anchorId, catalog, ids,
     return {id, slot, item, change, relation, points, matched};
   }).filter(Boolean);
   const bySlot = new Map(cards.map(card => [card.slot, card]));
-  return <Panel title={`${anchor?.name || '시장'}와 함께 보기`} sub={`관련 지표 ${cards.length}개 · 상관·인과관계 검증 아님`} className="min-w-0">
+  return <div ref={root}><Panel title={`${anchor?.name || '시장'}와 함께 보기`} sub={`관련 지표 ${cards.length}개 · 상관·인과관계 검증 아님`} className="min-w-0">
     <div className="grid items-stretch gap-2 sm:grid-cols-2 xl:grid-cols-2">
       {Array.from({length: 4}, (_, slot) => {
         const card = bySlot.get(slot);
@@ -392,7 +414,7 @@ const RelatedCharts = React.memo(function RelatedCharts({anchorId, catalog, ids,
     </div>
     {picker && <RelatedPicker key={`${anchorId}-${picker.slot}`} anchorId={anchorId} catalog={catalog} ids={ids}
       slot={picker.slot} position={picker.position} onChoose={choose} onClose={closePicker}/>}
-  </Panel>;
+  </Panel></div>;
 });
 const Watchlist = React.memo(function Watchlist({ids, assets, activeId, onSelect, onRemove}) {
   const byId = new Map(assets.map(item => [item.id, item]));
@@ -412,7 +434,7 @@ const Watchlist = React.memo(function Watchlist({ids, assets, activeId, onSelect
             const rateText = Number.isFinite(rate) ? signed(rate, '%') : '—';
             const selected = activeId === id;
             const name = item?.name || MARKETS[id]?.name || INDICATORS[id]?.name || WATCHLIST_FALLBACK_NAMES[id] || id;
-            const note = item ? `단위 ${item.unit || '미제공'} · 관측 ${timeText(item.latestTime)} · ${change?.label || '비교 기준 부족'}` : '데이터 조회 대기 또는 실패 · 저장된 관심 항목 유지';
+            const note = item ? `단위 ${item.unit || '미제공'} · 관측 ${timeText(item.latestTime)}${observationIsStale(item) ? ' · 관측 오래됨' : ''} · ${change?.label || '비교 기준 부족'}` : '데이터 조회 대기 또는 실패 · 저장된 관심 항목 유지';
             return <React.Fragment key={id}>
               <tr onClick={item ? () => onSelect(item) : undefined} className={`${selected ? 'bg-blue-50' : 'hover:bg-slate-50'} ${item ? 'cursor-pointer' : ''}`}>
                 <th scope="row" className="min-w-0 px-1 pt-2 align-top font-normal"><div className="flex min-h-5 min-w-0 items-center gap-1"><button type="button" onClick={event => {event.stopPropagation(); onRemove(id);}} aria-label={`${name} 관심 목록에서 제거`} title="관심 목록에서 제거" className="shrink-0 text-amber-500 hover:text-amber-700 focus:outline-none focus:ring-2 focus:ring-blue-400">★</button>{item ? <button type="button" onClick={event => {event.stopPropagation(); onSelect(item);}} aria-pressed={selected} title={`${name} · ${displayAssetCode(id, item.code)}`} className="min-w-0 truncate text-left font-semibold text-slate-900 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400">{name}</button> : <span className="min-w-0 truncate font-semibold text-slate-500" title={name}>{name}</span>}</div><span className="block truncate pl-4 text-left text-[10px] text-slate-500" title={displayAssetCode(id, item?.code)}>{displayAssetCode(id, item?.code)}</span></th>
@@ -460,7 +482,7 @@ const CatalogPanel = React.memo(function CatalogPanel({catalog, activeId, onSele
             <span className={`mt-1 block text-xs font-semibold ${change?.value > 0 ? 'text-red-600' : change?.value < 0 ? 'text-blue-700' : 'text-slate-500'}`}>
               {change?.value != null ? signed(change.value, change.unit) : '비교 기준 부족'} <span className="font-normal text-slate-500">{change?.label}</span>
             </span>
-            <span className="mt-1 block text-[11px] text-slate-500">{timeText(item.latestTime)} · {item.cadence}</span>
+            <span className="mt-1 block text-[11px] text-slate-500">{timeText(item.latestTime)} · {item.cadence}{observationIsStale(item) ? ' · 관측 오래됨' : ''}</span>
             <span className="block text-[11px] text-slate-500">{item.source}</span>
           </button>
           <button type="button" onClick={() => onToggleWatchlist(item.id)} aria-pressed={favorite}
@@ -530,9 +552,10 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
   const [serverComparison, setServerComparison] = useState(null);
   const [multiData, setMultiData] = useState(null);
   const [yieldData, setYieldData] = useState(null);
+  const [comparisonStarted, setComparisonStarted] = useState(false);
   const preset = COMPARISON_GROUPS[group];
   const cryptoGroup = group === 'crypto';
-  const crypto = cryptoGroup && markets.BTCUSDT?.resolution === '1s';
+  const crypto = cryptoGroup && (markets.BTCUSDT?.resolution === '1s' || MARKETS.BTCUSDT?.cadence === '1초 집계');
   const seconds = crypto;
   const ids = [...preset.ids, ...addedIds];
   const names = ids.map((id, index) => index < 2 ? preset.names[index] : catalog.find(item => item.id === id)?.name || id);
@@ -540,57 +563,54 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
   const days = period === 'all' ? null : period === '30s' ? 30 / 86400 : period === '1m' ? 30 : period === '3m' ? 90 : 365;
   const comparisonKey = `${group}|${period}`;
   useEffect(() => {
-    if (group === 'krx' || cryptoGroup || group === 'treasury') return;
+    if (!comparisonStarted || group === 'krx' || cryptoGroup || group === 'treasury') return;
     let active = true;
     financeApi.marketComparison(preset.ids[0], preset.ids[1], days).then(data => {
       if (active) setServerComparison({key: comparisonKey, data});
     }).catch(() => {if (active) setServerComparison({key: comparisonKey, data: null});});
     return () => {active = false;};
-  }, [comparisonKey]);
+  }, [comparisonKey, comparisonStarted]);
   useEffect(() => {
-    if (group !== 'treasury') return;
+    if (!comparisonStarted || group !== 'treasury') return;
     let active = true;
     Promise.all(preset.ids.map(id => financeApi.indicatorSeries(id))).then(rows => {
       if (active) setYieldData({key: group, series: Object.fromEntries(preset.ids.map((id, index) => [id, rows[index]]))});
     }).catch(() => {if (active) setYieldData({key: group, series: null});});
     return () => {active = false;};
-  }, [group]);
+  }, [group, comparisonStarted]);
   const selectedKey = ids.join('|');
   useEffect(() => {
-    if ((addedIds.length === 0 && !cryptoGroup) || crypto) return;
+    if (!comparisonStarted || (addedIds.length === 0 && group !== 'krx' && !cryptoGroup)) return;
     let active = true;
-    Promise.all(ids.map(id => financeApi.marketSeries(id, '1d'))).then(rows => {
-      if (active) setMultiData({key: selectedKey, series: Object.fromEntries(ids.map((id, index) => [id, rows[index]]))});
-    }).catch(() => {if (active) setMultiData({key: selectedKey, series: null});});
+    Promise.allSettled(ids.map(id => financeApi.marketSeries(id, '1d', {max_points: 450, view: 'line'}))).then(rows => {
+      if (!active) return;
+      const series = Object.fromEntries(ids.flatMap((id, index) => rows[index].status === 'fulfilled' ? [[id, rows[index].value]] : []));
+      setMultiData({key: selectedKey, series: Object.keys(series).length ? series : null});
+    });
     return () => {active = false;};
-  }, [selectedKey, crypto, cryptoGroup]);
+  }, [selectedKey, crypto, cryptoGroup, group, comparisonStarted]);
   const result = useMemo(() => {
     if (group === 'treasury') {
       const series = yieldData?.key === group && yieldData.series;
       return series && ids.every(id => series[id]?.unit === 'percent' && series[id]?.frequency === 'daily')
         ? comparisonRows(series, ids, days, 'level') : null;
     }
-    if (addedIds.length || (cryptoGroup && !crypto)) return multiData?.key === selectedKey && multiData.series
+    if (group === 'krx' || addedIds.length || cryptoGroup) return multiData?.key === selectedKey && multiData.series
       ? comparisonRows(multiData.series, ids, days, 'price', seconds) : null;
-    const pair = group === 'krx' || cryptoGroup
-      ? normalizedComparison(markets, ids[0], ids[1], days, seconds)
-      : serverComparison?.key === comparisonKey ? serverComparison.data : null;
+    const pair = serverComparison?.key === comparisonKey ? serverComparison.data : null;
     return pair?.rows?.length >= 2 ? {...pair, rows: pair.rows.map(row => ({...row, v0: row.first, v1: row.second}))} : null;
   }, [markets, group, period, serverComparison, multiData, yieldData, selectedKey]);
   const candidates = useMemo(() => {
-    if (preset.mode !== 'price' || crypto || ids.length >= 4 || !result) return [];
-    const common = new Set(result.rows.map(row => seconds ? row.time : String(row.time).slice(0, 10)));
-    return catalog.filter(item => item.kind === 'market' && !ids.includes(item.id) &&
-      (markets[item.id]?.points || []).filter(point => point.price > 0 &&
-        common.has(seconds ? point.time : String(point.time).slice(0, 10))).length >= 2);
+    if (preset.mode !== 'price' || crypto || ids.length >= 4) return [];
+    return catalog.filter(item => item.kind === 'market' && !ids.includes(item.id));
   }, [catalog, markets, result, selectedKey, crypto]);
   const final = result?.rows.at(-1);
-  const selectGroup = next => {setGroup(next); setPeriod(next === 'crypto' ? 'all' : '1y'); setAddedIds([]); setShown({});};
+  const selectGroup = next => {setComparisonStarted(true); setGroup(next); setPeriod(next === 'crypto' ? 'all' : '1y'); setAddedIds([]); setShown({});};
   const priceMode = preset.mode === 'price';
-  const availableGroups = Object.entries(COMPARISON_GROUPS).filter(([key, value]) => key === 'treasury' ? catalog.some(item => item.id === 'UST_2Y') && catalog.some(item => item.id === 'UST_10Y') : value.ids.every(id => markets[id]?.points?.length));
+  const availableGroups = Object.entries(COMPARISON_GROUPS).filter(([key, value]) => key === 'treasury' ? catalog.some(item => item.id === 'UST_2Y') && catalog.some(item => item.id === 'UST_10Y') : value.ids.every(id => catalog.some(item => item.id === id)));
   const groupButton = ([key, value]) => <button key={key} onClick={() => selectGroup(key)} className={`rounded-md px-2 py-1 text-xs font-semibold ${group === key ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}>{value.label}</button>;
   return <Panel title="같은 기간 시장 비교" sub="실제 공통 관측일 기준 비교 · 관측하지 않은 값은 생성하지 않음">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap rounded-lg bg-slate-100 p-1">{availableGroups.filter(([key]) => key !== 'oil_quotes').map(groupButton)}</div><div className="flex flex-wrap gap-1">{periods.map(([label, value]) => {const key = value == null ? 'all' : crypto ? '30s' : value === 30 ? '1m' : value === 90 ? '3m' : '1y'; return <Pill key={label} active={period === key} onClick={() => setPeriod(key)}>{label}</Pill>;})}</div></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap rounded-lg bg-slate-100 p-1">{availableGroups.filter(([key]) => key !== 'oil_quotes').map(groupButton)}</div><div className="flex flex-wrap gap-1">{periods.map(([label, value]) => {const key = value == null ? 'all' : crypto ? '30s' : value === 30 ? '1m' : value === 90 ? '3m' : '1y'; return <Pill key={label} active={period === key} onClick={() => {setComparisonStarted(true); setPeriod(key);}}>{label}</Pill>;})}</div></div>
     {availableGroups.some(([key]) => key === 'oil_quotes') && <div className="mt-2 flex items-center gap-2"><span className="text-[11px] font-semibold text-slate-500">추가 추천</span><div className="rounded-lg bg-slate-100 p-1">{availableGroups.filter(([key]) => key === 'oil_quotes').map(groupButton)}</div></div>}
     <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-700">
       <strong className="text-slate-900">{preset.question}</strong><br/>
@@ -606,6 +626,7 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
         {candidates.map(item => <option key={item.id} value={item.id}>{item.name} ({item.id})</option>)}
       </select><span className="text-[11px] text-slate-500">{ids.length}/4 · {priceMode ? '같은 관측일이 2개 이상인 가격 자산만 표시' : '같은 정의의 추가 미국 국채 금리 데이터 없음'}</span>
     </div>
+    {!comparisonStarted && <button type="button" onClick={() => setComparisonStarted(true)} className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">비교 데이터 조회</button>}
     {result ? <><div className="mt-3 flex flex-wrap gap-3" role="group" aria-label="비교 차트 범례">{names.map((name, index) => {const id = ids[index]; const visible = shown[id] !== false; return <span key={id} className="flex items-center gap-1"><button onClick={() => setShown(current => ({...current, [id]: !visible}))} aria-pressed={visible} className={`flex items-center gap-1.5 text-xs font-semibold ${visible ? 'text-slate-800' : 'text-slate-400 line-through'}`}><span className="h-2.5 w-2.5 rounded-full" style={{backgroundColor: COMPARISON_COLORS[index]}}/>{name}</button>{index > 1 && <button onClick={() => setAddedIds(current => current.filter(value => value !== id))} aria-label={`${name} 비교에서 제거`} className="text-xs text-slate-400 hover:text-slate-700">×</button>}</span>;})}</div>
       <div className="mt-2 h-[260px] w-full"><ResponsiveContainer width="100%" height="100%"><LineChart data={result.rows} margin={{top: 12, right: 14, bottom: 4, left: 2}}><CartesianGrid stroke="#e2e8f0" vertical={false} strokeDasharray="3 5"/><XAxis dataKey="time" tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => seconds ? new Date(value).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : String(value).slice(5)} minTickGap={30} tickLine={false}/><YAxis width={58} tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => `${number(value)}%`} tickLine={false} domain={['auto', 'auto']}/><Tooltip cursor={{stroke: '#94a3b8', strokeDasharray: '3 3'}} labelFormatter={value => timeText(value)} formatter={(value, name) => [priceMode ? signed(value) : `${number(value)}%`, name]} contentStyle={{fontSize: 11, borderRadius: 8}}/>{ids.map((id, index) => shown[id] !== false && <Line key={id} name={names[index]} dataKey={`v${index}`} stroke={COMPARISON_COLORS[index]} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false}/>)}</LineChart></ResponsiveContainer></div>
       <p className="mt-2 text-[11px] leading-4 text-slate-500">{priceMode ? '정규화: (관측 가격 ÷ 기준일 가격 − 1) × 100.' : '금리 수준 원값 비교. 두 만기의 차이는 %p입니다.'} {seconds && '1초 관측 공백은 연결하지 않습니다.'}</p></> : <p className="flex h-[260px] items-center justify-center text-center text-xs text-slate-500">해당 기간에 선택 지표의 공통 관측 시점이 2개 미만이거나 조회할 수 없습니다.</p>}
@@ -623,7 +644,9 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
   const [interacting, setInteracting] = useState(false);
   const [miniRange, setMiniRange] = useState(null);
   const [marketErrors, setMarketErrors] = useState([]);
-  const [indicators, setIndicators] = useState([]);
+  const [economicIndicators, setEconomicIndicators] = useState([]);
+  const [industryIndicators, setIndustryIndicators] = useState([]);
+  const indicators = useMemo(() => [...economicIndicators, ...industryIndicators], [economicIndicators, industryIndicators]);
   const [indicatorId, setIndicatorId] = useState(null);
   const [chartMode, setChartMode] = useState('line');
   const [indicatorSeries, setIndicatorSeries] = useState(null);
@@ -632,6 +655,8 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
   const [watchlistIds, setWatchlistIds] = useState(storedWatchlistIds);
   const [unavailableMiniIds, setUnavailableMiniIds] = useState([]);
   const [indicatorError, setIndicatorError] = useState('');
+  const [economicError, setEconomicError] = useState('');
+  const [industryError, setIndustryError] = useState('');
   const drag = useRef(null);
   const dragFrame = useRef(0);
   const pendingDrag = useRef(null);
@@ -640,6 +665,7 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
   const pendingWheel = useRef(null);
   const liveWindow = useRef(null);
   const interactingRef = useRef(false);
+  const loadGeneration = useRef(0);
   const setInteraction = useCallback(value => {
     if (interactingRef.current === value) return;
     interactingRef.current = value;
@@ -662,69 +688,69 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
   const anchorId = indicatorId || market;
   const relatedIds = useMemo(() => recommendedIds(anchorId, catalog, relatedOverrides[anchorId], unavailableMiniIds), [anchorId, catalog, relatedOverrides, unavailableMiniIds]);
   const miniCatalog = useMemo(() => catalog.filter(item => !unavailableMiniIds.includes(item.id)), [catalog, unavailableMiniIds]);
-
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled(Object.keys(MARKETS).map(key => financeApi.marketSeries(key))).then(results => {
-      if (!active) return;
-      const next = {}, errors = [];
-      results.forEach((result, index) => {const key = Object.keys(MARKETS)[index]; if (result.status === 'fulfilled' && Array.isArray(result.value?.points)) next[key] = result.value; else errors.push(key);});
-      setMarkets(previous => ({...previous, ...next})); setMarketErrors(previous => [...new Set([...previous, ...errors])]);
-    });
-    financeApi.marketHistoryCatalog().then(data => {
-      if (!active) return;
-      const available = Array.isArray(data?.assets) ? data.assets.filter(item => item?.asset_id) : [];
-      setHistoryCatalog(available);
-      Promise.allSettled(available.map(item => financeApi.marketSeries(item.asset_id, '1d', {max_points: 450, view: 'line'}))).then(results => {
-        if (!active) return;
-        const loaded = {}, failed = [];
-        results.forEach((result, index) => {if (result.status === 'fulfilled' && Array.isArray(result.value?.points)) loaded[available[index].asset_id] = result.value; else failed.push(available[index].asset_id);});
-        setMarkets(previous => ({...previous, ...loaded}));
-        if (failed.length) setMarketErrors(previous => [...new Set([...previous, ...failed])]);
-      });
-    }).catch(() => {if (active) setMarketErrors(previous => [...new Set([...previous, 'catalog'])]);});
-    financeApi.indicators().then(data => {
-      if (!active) return;
-      if (Array.isArray(data?.indicators)) setIndicators(data.indicators.filter(row =>
-        row && row.indicator_id && row.data_type !== 'trade'
-        && row.data_category !== 'trade' && row.source !== 'Korea Customs Service'));
-      else setIndicatorError('경제지표 목록 응답을 확인할 수 없습니다.');
-    }).catch(() => {if (active) setIndicatorError('경제지표 목록을 조회하지 못했습니다.');});
-    return () => {active = false;};
-  }, []);
-  useEffect(() => {
-    if (historyInterval !== '1h' || !historyCatalog.some(item => item.asset_id === market && item.intervals?.['1h']) || hourlySeries[market]) return;
-    let active = true;
-    financeApi.marketSeries(market, '1h', {max_points: 450, view: 'line'}).then(data => {
-      if (active) setHourlySeries(previous => ({...previous, [market]: data}));
-    }).catch(() => {if (active) setHistoryInterval('1d');});
-    return () => {active = false;};
-  }, [market, historyInterval, historyCatalog, hourlySeries]);
-  useEffect(() => {
-    if (!indicatorId) {setIndicatorSeries(null); setIndicatorError(''); return;}
-    let active = true;
-    setIndicatorSeries(null); setIndicatorError('');
-    if (miniSeries[indicatorId]) {setIndicatorSeries(miniSeries[indicatorId]); return;}
-    financeApi.indicatorSeries(indicatorId).then(data => {
-      if (!active) return;
-      if (data && Array.isArray(data.points)) setIndicatorSeries(data);
-      else setIndicatorError('지표 추세 응답을 확인할 수 없습니다.');
-    }).catch(() => {if (active) setIndicatorError('지표 추세를 조회하지 못했습니다.');});
-    return () => {active = false;};
-  }, [indicatorId]);
-  useEffect(() => {
-    let active = true;
+  const loadRelated = useCallback(() => {
     const ids = relatedIds.filter(id => id && !marketMetadata[id] && !miniSeries[id]);
-    if (ids.length) Promise.allSettled(ids.map(id => financeApi.indicatorSeries(id))).then(results => {
-      if (!active) return;
+    if (!ids.length) return;
+    Promise.allSettled(ids.map(id => financeApi.indicatorSeries(id))).then(results => {
       const loaded = {}, failed = [];
       results.forEach((result, index) => {if (result.status === 'fulfilled' && Array.isArray(result.value?.points) && result.value.points.length) loaded[ids[index]] = result.value; else failed.push(ids[index]);});
       if (Object.keys(loaded).length) setMiniSeries(previous => ({...previous, ...loaded}));
       if (failed.length) setUnavailableMiniIds(previous => [...new Set([...previous, ...failed])]);
     });
-    return () => {active = false;};
-  }, [relatedIds.join(',')]);
+  }, [relatedIds, marketMetadata, miniSeries]);
 
+  useEffect(() => {
+    let active = true;
+    const generation = loadGeneration.current;
+    financeApi.marketHistoryCatalog().then(data => {
+      if (!active || generation !== loadGeneration.current) return;
+      const available = Array.isArray(data?.assets) ? data.assets.filter(item => item?.asset_id) : [];
+      setHistoryCatalog(available);
+    }).catch(() => {if (active && generation === loadGeneration.current) setMarketErrors(previous => [...new Set([...previous, 'catalog'])]);});
+    financeApi.indicators('financial_economic').then(data => {
+      if (!active || generation !== loadGeneration.current) return;
+      if (Array.isArray(data?.indicators)) setEconomicIndicators(data.indicators.filter(row => row?.indicator_id));
+      else setEconomicError('경제·금융 지표 목록 응답을 확인할 수 없습니다.');
+    }).catch(() => {if (active && generation === loadGeneration.current) setEconomicError('경제·금융 지표 목록을 조회하지 못했습니다.');});
+    financeApi.indicators('industry').then(data => {
+      if (!active || generation !== loadGeneration.current) return;
+      if (Array.isArray(data?.indicators)) setIndustryIndicators(data.indicators.filter(row => row?.indicator_id));
+      else setIndustryError('산업 지표 목록 응답을 확인할 수 없습니다.');
+    }).catch(() => {if (active && generation === loadGeneration.current) setIndustryError('산업 지표 목록을 조회하지 못했습니다.');});
+    return () => {active = false;};
+  }, []);
+  useEffect(() => {
+    if (indicatorId || (historyInterval === '1h' && historyCatalog.some(item => item.asset_id === market && item.intervals?.['1h'])) || markets[market]) return;
+    let active = true;
+    const generation = loadGeneration.current;
+    financeApi.marketSeries(market, '1d', {max_points: 450, view: 'line'}).then(data => {
+      if (active && generation === loadGeneration.current && Array.isArray(data?.points)) setMarkets(previous => Object.fromEntries([...Object.entries(previous).filter(([key]) => key !== market), [market, data]].slice(-8)));
+      else if (active && generation === loadGeneration.current) setMarketErrors(previous => [...new Set([...previous, market])]);
+    }).catch(() => {if (active && generation === loadGeneration.current) setMarketErrors(previous => [...new Set([...previous, market])] );});
+    return () => {active = false;};
+  }, [market, indicatorId, historyInterval, historyCatalog, markets]);
+  useEffect(() => {
+    if (historyInterval !== '1h' || !historyCatalog.some(item => item.asset_id === market && item.intervals?.['1h']) || hourlySeries[market]) return;
+    let active = true;
+    const generation = loadGeneration.current;
+    financeApi.marketSeries(market, '1h', {max_points: 450, view: 'line'}).then(data => {
+      if (active && generation === loadGeneration.current) setHourlySeries(previous => ({...previous, [market]: data}));
+    }).catch(() => {if (active && generation === loadGeneration.current) setHistoryInterval('1d');});
+    return () => {active = false;};
+  }, [market, historyInterval, historyCatalog, hourlySeries]);
+  useEffect(() => {
+    if (!indicatorId) {setIndicatorSeries(null); setIndicatorError(''); return;}
+    let active = true;
+    const generation = loadGeneration.current;
+    setIndicatorSeries(null); setIndicatorError('');
+    if (miniSeries[indicatorId]) {setIndicatorSeries(miniSeries[indicatorId]); return;}
+    financeApi.indicatorSeries(indicatorId).then(data => {
+      if (!active || generation !== loadGeneration.current) return;
+      if (data && Array.isArray(data.points)) setIndicatorSeries(data);
+      else setIndicatorError('지표 추세 응답을 확인할 수 없습니다.');
+    }).catch(() => {if (active && generation === loadGeneration.current) setIndicatorError('지표 추세를 조회하지 못했습니다.');});
+    return () => {active = false;};
+  }, [indicatorId]);
   const chosenIndicator = indicators.find(row => row.indicator_id === indicatorId);
   const activeSeries = indicatorId ? indicatorSeries : historyInterval === '1h' && historyCatalog.some(item => item.asset_id === market) ? hourlySeries[market] : markets[market];
   const points = useMemo(() => indicatorId ? (indicatorSeries?.points || []).map(point => ({time: point.time, price: point.value})) : (activeSeries?.points || []), [indicatorId, indicatorSeries, activeSeries]);
@@ -868,13 +894,27 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
   const volumeUnit = latest?.volume_unit || (market === 'BTCUSDT' ? 'BTC' : market === 'ETHUSDT' ? 'ETH' : '원본 단위');
   const chartChange = indicatorId ? indicatorChange(chosenIndicator) : marketChange(market, points, activeSeries);
   const shortcuts = !indicatorId && activeSeries?.resolution === '1s' ? [['1분', 1 / 1440], ['5분', 5 / 1440]] : activeSeries?.frequency === 'monthly' || activeSeries?.frequency === 'quarterly' ? [['1년', 365], ['3년', 1095]] : [['1개월', 30], ['3개월', 90], ['1년', 365]];
+  const refreshMarketData = () => {
+    const generation = ++loadGeneration.current;
+    financeApi.clearCache();
+    financeApi.marketHistoryCatalog({refresh: true}).then(data => {if (generation === loadGeneration.current) setHistoryCatalog(data.assets);}).catch(() => {if (generation === loadGeneration.current) setMarketErrors(previous => [...new Set([...previous, 'catalog'])]);});
+    financeApi.indicators('financial_economic', {refresh: true}).then(data => {if (generation === loadGeneration.current) setEconomicIndicators(data.indicators);}).catch(() => {if (generation === loadGeneration.current) setEconomicError('경제·금융 지표 목록을 조회하지 못했습니다.');});
+    financeApi.indicators('industry', {refresh: true}).then(data => {if (generation === loadGeneration.current) setIndustryIndicators(data.indicators);}).catch(() => {if (generation === loadGeneration.current) setIndustryError('산업 지표 목록을 조회하지 못했습니다.');});
+    if (indicatorId) financeApi.indicatorSeries(indicatorId, {refresh: true}).then(data => {if (generation === loadGeneration.current) setIndicatorSeries(data);}).catch(() => {if (generation === loadGeneration.current) setIndicatorError('지표 추세를 조회하지 못했습니다.');});
+    else financeApi.marketSeries(market, historyInterval, {max_points: 450, view: 'line', refresh: true}).then(data => {
+      if (generation !== loadGeneration.current) return;
+      if (historyInterval === '1h') setHourlySeries(previous => ({...previous, [market]: data}));
+      else setMarkets(previous => Object.fromEntries([...Object.entries(previous).filter(([key]) => key !== market), [market, data]].slice(-8)));
+    }).catch(() => {if (generation === loadGeneration.current) setMarketErrors(previous => [...new Set([...previous, market])]);});
+  };
 
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold text-blue-700">MARKET DASHBOARD</p><h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">시장 한눈에 보기</h1><p className="mt-2 text-sm text-slate-600">시장 가격, 경제지표와 발표 일정을 실제 저장 데이터로 함께 살펴봅니다.</p></div><span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">저장된 관측값 · 실시간 시세 아님</span></header>
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold text-blue-700">MARKET DASHBOARD</p><h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">시장 한눈에 보기</h1><p className="mt-2 text-sm text-slate-600">시장 가격, 경제지표와 발표 일정을 실제 저장 데이터로 함께 살펴봅니다.</p></div><div className="flex items-center gap-2"><button type="button" onClick={refreshMarketData} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">데이터 새로고침</button><span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">저장된 관측값 · 실시간 시세 아님</span></div></header>
     <div ref={overviewRef} className="grid items-start gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
       <Watchlist ids={watchlistIds} assets={catalog} activeId={anchorId} onSelect={selectOverviewItem} onRemove={toggleWatchlist}/>
       <div className="min-w-0 space-y-5">
     {marketErrors.length > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">시장 데이터 일부를 조회하지 못했습니다: {marketErrors.join(', ')}</p>}
+    {(economicError || industryError) && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{[economicError, industryError].filter(Boolean).join(' · ')} 다른 조회 영역은 계속 사용할 수 있습니다.</p>}
     <section aria-label="주요 시장 요약">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-lg font-bold text-slate-900">주요 시장 <span className="ml-1 text-xs font-semibold text-blue-700">MARKET SNAPSHOT</span></h2>
@@ -907,7 +947,7 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
         {!indicatorId && market.endsWith('USDT') && activeSeries && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">과거 짧은 수집 테스트 구간입니다. 한 건의 마지막 체결을 시장 전체의 현재가로 해석하지 마세요. 선이 끊긴 구간: 확인된 무거래 {activeSeries.gaps?.confirmed_no_trades || 0}곳 · 무거래/수집 누락 판별 불가 {activeSeries.gaps?.unverified || 0}곳.</p>}
         {!indicatorId && latest && <details className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600"><summary className="cursor-pointer font-semibold text-slate-700">최근 관측 상세 · 거래 활동</summary><div className="mt-2 flex flex-wrap gap-x-6 gap-y-1"><span>관측 시각 {timeText(latest.time)}</span>{(activeSeries?.latest_observed_volume ?? latest.volume) != null && <span>{volumeUnit === 'tick count' ? '가격 갱신 수' : '거래량'} {number(activeSeries?.latest_observed_volume ?? latest.volume)} {volumeUnit}</span>}{latest.quote_volume != null && <span>거래대금 {number(latest.quote_volume)} USDT</span>}{latest.trading_value != null && <span>거래대금 {number(latest.trading_value)} 원</span>}{latest.trade_count != null && <span>체결 {number(latest.trade_count)}건</span>}</div></details>}
       </section>
-      <RelatedCharts anchorId={anchorId} catalog={miniCatalog} ids={relatedIds} markets={markets} miniSeries={miniSeries} range={miniRange} onSelect={selectCatalogItem} onReplace={replaceRelated}/>
+      <RelatedCharts anchorId={anchorId} catalog={miniCatalog} ids={relatedIds} markets={markets} miniSeries={miniSeries} range={miniRange} onSelect={selectCatalogItem} onReplace={replaceRelated} onLoad={loadRelated}/>
     </div>
     <div className="grid items-start gap-4">
       <ComparisonPanel markets={markets} catalog={catalog}/>

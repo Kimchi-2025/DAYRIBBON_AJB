@@ -49,7 +49,10 @@ def checked_meeting(db, user, meeting_id, analysis_id, strategy_id):
     meeting = db.query(StrategyMeeting).filter_by(id=meeting_id, company_id=user.company_id).first()
     if meeting is None:
         raise HTTPException(404, "연결할 회의를 찾을 수 없습니다.")
-    if (meeting.analysis_result_id, meeting.strategy_id) != (analysis_id, strategy_id):
+    # URL·본문이 분석·전략을 지정하지 않으면 회의에 저장된 참조를 기준으로 삼는다 —
+    # 지정된 값이 있으면 회의와 일치하는지 그대로 검증한다.
+    if (analysis_id is not None and meeting.analysis_result_id != analysis_id) or \
+            (strategy_id is not None and meeting.strategy_id != strategy_id):
         raise HTTPException(409, "회의의 분석 또는 전략과 시뮬레이션이 일치하지 않습니다.")
     if not db.query(StrategyMessage.id).filter_by(meeting_id=meeting.id).first():
         raise HTTPException(409, "대화가 시작된 회의에 연결할 수 있습니다.")

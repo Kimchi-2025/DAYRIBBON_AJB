@@ -7,6 +7,7 @@ from ..deps import audit, get_current_user, require_admin, require_write
 from ..models import AnalysisResult, User
 from ..schemas import AnalysisReview
 from ..services.analysis_engine import run_pipeline
+from ..services.executive_analysis import analysis_display_ids
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 
@@ -37,7 +38,22 @@ def list_analyses(analysis_type: str | None = None,
     if analysis_type:
         q = q.filter(AnalysisResult.analysis_type == analysis_type)
     rows = q.order_by(AnalysisResult.created_at.desc()).limit(50).all()
-    return {"items": [a_dict(a) for a in rows], "types": TYPE_LABEL}
+    # 사용자 표시 ID — 동일 유형·동일 KST 날짜 내 생성 순번(전체 이력 기준, 50건 한도 밖도 일관).
+    id_rows = (db.query(AnalysisResult.id, AnalysisResult.analysis_type, AnalysisResult.created_at)
+               .filter(AnalysisResult.company_id == user.company_id)
+               .order_by(AnalysisResult.created_at, AnalysisResult.id).all())
+    by_type: dict[str, list] = {}
+    for rid, atype, created in id_rows:
+        by_type.setdefault(atype, []).append((rid, created))
+    id_map = {}
+    for group in by_type.values():
+        id_map.update(analysis_display_ids(group))
+    items = []
+    for a in rows:
+        item = a_dict(a)
+        item["display_id"] = id_map.get(a.id)
+        items.append(item)
+    return {"items": items, "types": TYPE_LABEL}
 
 
 @router.get("/{analysis_id}")

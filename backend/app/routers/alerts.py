@@ -47,7 +47,7 @@ def list_alerts(status: str | None = None, severity: str | None = None,
             "id": a.id, "severity": a.severity, "category": a.category,
             "title": a.title, "message": a.message, "status": a.status,
             "related_type": a.related_type, "related_id": a.related_id,
-            "basis_date": a.related_type.rsplit(":", 1)[-1] if a.related_type.startswith("risk:") else None,
+            "basis_date": (None if a.related_type.startswith(("risk:erp:", "risk:kpi:")) else a.related_type.rsplit(":", 1)[-1]) if a.related_type.startswith("risk:") else None,
             "created_at": a.created_at.isoformat() if a.created_at else "",
         } for a in rows],
     }

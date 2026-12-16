@@ -1,13 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart, ReferenceDot, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
+import { Line, LineChart, ResponsiveContainer } from 'recharts'
 import { api } from '../api'
 import { Link } from 'react-router-dom'
 import { CloseStatusBadge } from './FinancialWorkspace'
 import { useAuth } from '../auth'
 import './Dashboard.css'
+import { CashFlowChart, CashSummary, CostDonut, FinancialTrendChart, RankingBars, ScenarioToggle, StateTag, costRows, fmt, moneyInEok, won } from '../components/dashboardCharts'
 
 const SEOUL_TIME = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' })
 const inFlight = new Map()
@@ -19,17 +17,8 @@ function once(path) {
   return inFlight.get(path)
 }
 
-const fmt = (value, digits = 1) => value == null || !Number.isFinite(Number(value)) ? '미확보' : Number(value).toLocaleString('ko-KR', { maximumFractionDigits: digits })
-const won = (value) => value == null || !Number.isFinite(Number(value)) ? '미확보' : `${(Number(value) / 1e8).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}억원`
 const signedPct = value => value == null ? null : `${Number(value) > 0 ? '+' : ''}${fmt(value)}%`
 const statusLabel = value => ({ available: '확보', partial: '일부 확보', unavailable: '미확보', error: '조회 오류', stale: '오래된 자료', not_connected: '미연결', loading: '조회 중' }[value] || value || '상태 미확인')
-const moneyInEok = value => value == null ? null : Number(value) / 1e8
-const niceStep = value => { if (!(value > 0)) return 1; const power = 10 ** Math.floor(Math.log10(value)); return ([1, 2, 5, 10].find(x => x * power >= value) || 10) * power }
-
-function StateTag({ status, generated }) {
-  const label = generated === true ? '시연 데이터 포함' : generated === false ? '실제 데이터' : '출처 미확인'
-  return <span className={`dash-state dash-state--${status || 'unknown'}`}><i aria-hidden="true" />{statusLabel(status)} · {label}</span>
-}
 
 function StatusItem({ label, status, detail }) {
   return <span className={`data-status-item data-status-item--${status || 'unavailable'}`} title={detail}><i aria-hidden="true" />{label} {statusLabel(status)}</span>
@@ -81,26 +70,21 @@ function Kpi({ title, value, unit, compare, target, status, generated, period, s
   </article>
 }
 
-function ChartTip({ active, payload, label, format = won }) {
-  if (!active || !payload?.length) return null
-  return <div className="dash-tooltip"><strong>{label}</strong>{payload.map(item => <div key={item.dataKey}><i style={{ background: item.color }} />{item.name}: {format(item.value)}</div>)}</div>
-}
+const RISK_LEVEL = { '심각': 'critical', '위험': 'critical', '주의': 'warning', '관심': 'info' }
 
 function issueList(summary, goals) {
   const items = []
-  const base = summary.cash_flow?.base?.value
-  const minCash = goals?.minimum_operating_cash?.value
-  if (base?.first_cash_shortage) items.push({ level: 'critical', date: base.first_cash_shortage, title: '예상 현금 부족', detail: `원화 기본 전망에서 현금 잔액이 0원 아래로 내려갑니다. 최저 잔액 ${won(base.minimum_balance)} · 추가 유동성 ${won(base.required_liquidity)}`, status: '예상' })
-  else if (base?.first_below_minimum) items.push({ level: 'warning', date: base.first_below_minimum, title: '운영자금 기준 하회 예상', detail: `최소 운영자금 ${won(minCash)} 미만으로 내려갑니다. 최저 잔액 ${won(base.minimum_balance)}`, status: '예상' })
+  for (const risk of summary.detected_risks || []) {
+    items.push({ id: risk.related_type, level: RISK_LEVEL[risk.severity] || 'info',
+      date: risk.expected_date, title: risk.subject || risk.title,
+      detail: `${risk.evidence} · 등급 ${risk.severity}`,
+      status: risk.scenario, scenario: risk.scenario_key })
+  }
 
   const finance = summary.financial?.value
   const marginGoal = goals?.operating_margin?.value
   if (finance?.operating_margin_percent != null && marginGoal != null && finance.operating_margin_percent < marginGoal) items.push({ level: 'warning', date: summary.financial.period?.to, title: '영업이익률 목표 미달', detail: `${fmt(finance.operating_margin_percent)}%로 설정 목표 ${fmt(marginGoal)}%에 ${fmt(marginGoal - finance.operating_margin_percent)}%p 미달`, status: '완료 월 실적' })
 
-  for (const material of summary.inventory?.value || []) {
-    const planned = material.scenarios?.all_planned?.first_shortage
-    if (planned) items.push({ level: 'warning', date: planned.date, title: `자재 부족 예상 · ${material.material_id}`, detail: `${fmt(planned.shortage_qty)} ${material.unit || ''} 부족 예상 · 계획 수요 기준`, status: '계획 수요' })
-  }
   for (const product of summary.production?.value?.products || []) {
     if (product.attainment_percent != null && product.attainment_percent < 100) items.push({ level: 'info', date: summary.production.period?.to, title: `생산계획 미달 · ${product.product_id}`, detail: `완료 월 기준 달성률 ${fmt(product.attainment_percent)}%`, status: '완료 월 실적' })
   }
@@ -184,26 +168,13 @@ export default function Dashboard() {
   }, [scenario, fx, cashScenarios])
 
   const cashChart = (selectedCash?.daily || []).map(point => ({ ...point, balance: moneyInEok(point.balance) }))
-  const cashLow = cashChart.length ? cashChart.reduce((min, row) => row.balance < min.balance ? row : min) : null
-  const cashMax = cashChart.length ? Math.max(0, Number(goals?.minimum_operating_cash?.value || 0) / 1e8, ...cashChart.map(row => row.balance)) : 0
-  const cashMin = cashChart.length ? Math.min(0, ...cashChart.map(row => row.balance)) : 0
-  const cashStep = niceStep((cashMax - cashMin) / 6)
-  const cashDomainMin = Math.floor(cashMin / cashStep) * cashStep
-  const cashDomainMax = Math.max(cashDomainMin + cashStep, Math.ceil(cashMax / cashStep) * cashStep)
-  const cashTicks = Array.from({ length: Math.round((cashDomainMax - cashDomainMin) / cashStep) + 1 }, (_, i) => Number((cashDomainMin + i * cashStep).toPrecision(12)))
-  const zeroOffset = cashDomainMax / (cashDomainMax - cashDomainMin)
   const scenarioNames = { confirmed: '확정 거래', base: '기본 전망', investment: '투자 포함', fx: '외화 포함' }
   const trend = fv?.trend || []
   const trendData = trend.map(row => ({ month: row.month, revenue: moneyInEok(row.revenue), operatingProfit: moneyInEok(row.operating_profit) }))
-  const costs = fv?.costs ? Object.entries(fv.costs).filter(([, value]) => value != null).map(([key, value]) => ({ name: ({ materials: '원재료', labor: '인건비', other: '기타' })[key] || key, amount: moneyInEok(value) })) : []
-  const costTotal = costs.reduce((sum, row) => sum + row.amount, 0)
-  const costChartable = costs.length === 3 && costs.every(row => row.amount >= 0) && costTotal > 0
-  const costColors = ['#2563EB', '#14B8A6', '#94A3B8']
+  const costs = costRows(fv?.costs)
   const customerLimit = context?.settings?.risk_thresholds?.max_customer_concentration?.value
   const customers = [...(fv?.customers || [])].sort((a, b) => (b.concentration_percent ?? -Infinity) - (a.concentration_percent ?? -Infinity))
   const products = fv?.products || []
-  const marginScale = niceStep(Math.max(1, ...products.map(row => Math.abs(row.margin_percent ?? 0))))
-  const hasNegativeMargin = products.some(row => row.margin_percent < 0)
   const issues = summary ? issueList(summary, goals) : []
   const sourceFlags = [financial?.generated_data, summary?.cash_flow?.[scenario]?.generated_data, summary?.sales?.generated_data, summary?.production?.generated_data].filter(value => value != null)
   const hasGenerated = sourceFlags.some(value => value === true) ? true : sourceFlags.length ? false : null
@@ -245,7 +216,7 @@ export default function Dashboard() {
       <div className="briefing-summary">
         <div className="briefing-title"><span aria-hidden="true">◇</span> 경영 브리핑</div>
         <strong className="briefing-headline">{issues[0]?.title || (financial?.status === 'unavailable' ? '완료 월 재무 분석 자료를 확인할 수 없습니다' : '현재 분석에서 우선 확인 이슈가 감지되지 않았습니다')}</strong>
-        {issues[0]?.title === '예상 현금 부족' && summary.cash_flow?.base?.value ? <div className="briefing-cash">{summary.cash_flow.base.value.minimum_balance != null && <div><small>최저 예상 잔액</small><strong className={summary.cash_flow.base.value.minimum_balance < 0 ? 'briefing-negative' : ''}>{won(summary.cash_flow.base.value.minimum_balance)}</strong></div>}{summary.cash_flow.base.value.required_liquidity != null && <div><small>추가 필요 유동성</small><strong>{won(summary.cash_flow.base.value.required_liquidity)}</strong></div>}{summary.cash_flow.base.value.first_cash_shortage && <div><small>최초 현금 부족일</small><strong>{summary.cash_flow.base.value.first_cash_shortage}</strong></div>}</div> : <p>{issues[0]?.detail || financial?.limitations?.[0] || '계산 결과에 근거한 경영 현황입니다.'}</p>}
+        {issues[0]?.id === 'risk:erp:cash' && issues[0]?.scenario === 'base' && summary.cash_flow?.base?.value ? <div className="briefing-cash">{summary.cash_flow.base.value.minimum_balance != null && <div><small>최저 예상 잔액</small><strong className={summary.cash_flow.base.value.minimum_balance < 0 ? 'briefing-negative' : ''}>{won(summary.cash_flow.base.value.minimum_balance)}</strong></div>}{summary.cash_flow.base.value.required_liquidity != null && <div><small>추가 필요 유동성</small><strong>{won(summary.cash_flow.base.value.required_liquidity)}</strong></div>}{summary.cash_flow.base.value.first_cash_shortage && <div><small>최초 현금 부족일</small><strong>{summary.cash_flow.base.value.first_cash_shortage}</strong></div>}</div> : <p>{issues[0]?.detail || financial?.limitations?.[0] || '계산 결과에 근거한 경영 현황입니다.'}</p>}
         <small>{issues[0]?.date ? `${issues[0].date} · ${issues[0].status}` : `기준일 ${summary.as_of || '미확인'} · 계산 결과 기반`}</small>
       </div>
       <div className="briefing-issues">
@@ -273,17 +244,10 @@ export default function Dashboard() {
     </div>}
 
     <div className="dash-main-grid">
-      <Panel title={<><span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18M6 16l4-5 4 2 6-7" /></svg></span>13주 현금흐름 전망</>} subtitle="일말 잔액 · 억원 · 거래 구분과 전망 가정을 확인하세요" className="dash-cash-panel" action={<div className="dash-scenarios" role="group" aria-label="전망 시나리오">{Object.entries(scenarioNames).map(([key, label]) => <button type="button" key={key} aria-pressed={scenario === key} onClick={() => setScenario(key)}>{label}</button>)}</div>}>
+      <Panel title={<><span className="dash-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18M6 16l4-5 4 2 6-7" /></svg></span>13주 현금흐름 전망</>} subtitle="일말 잔액 · 억원 · 거래 구분과 전망 가정을 확인하세요" className="dash-cash-panel" action={<ScenarioToggle options={scenarioNames} value={scenario} onChange={setScenario} />}>
         {selectedCash && cashChart.length ? <>
-          <div className="dash-cash-summary"><div className={selectedCash.minimum_balance < 0 ? 'cash-low' : ''}><small>최저 예상 잔액</small><strong>{won(selectedCash.minimum_balance)}</strong></div><div><small>추가 필요 유동성</small><strong>{won(selectedCash.required_liquidity)}</strong></div><div><small>최초 운영자금 미달</small><strong className="cash-date cash-warning">{goals?.minimum_operating_cash?.value == null ? '미확보' : selectedCash.first_below_minimum || '해당 없음'}</strong></div><div><small>최초 현금 부족</small><strong className={`cash-date ${selectedCash.first_cash_shortage ? 'cash-danger' : ''}`}>{selectedCash.first_cash_shortage || '해당 없음'}</strong></div></div>
-          <div className="dash-chart-wrap dash-cash-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={cashChart} margin={{ top: 28, right: 42, bottom: 8, left: 4 }}>
-            <defs><linearGradient id="cash-stroke" x1="0" y1="0" x2="0" y2="1"><stop offset={zeroOffset} stopColor="#2563EB"/><stop offset={zeroOffset} stopColor="#DC2626"/></linearGradient><linearGradient id="cash-fill" x1="0" y1="0" x2="0" y2="1"><stop offset={zeroOffset} stopColor="#2563EB" stopOpacity={0.12}/><stop offset={zeroOffset} stopColor="#DC2626" stopOpacity={0.1}/></linearGradient></defs>
-            <CartesianGrid stroke="#E2E8F0" vertical={false} /><XAxis dataKey="date" tickFormatter={value => value.slice(5).replace('-', '.')} tick={{ fontSize: 12, fill: '#64748B' }} tickLine={false} axisLine={false} minTickGap={35} /><YAxis domain={[cashDomainMin, cashDomainMax]} ticks={cashTicks} tick={{ fontSize: 12, fill: '#64748B' }} tickLine={false} axisLine={false} tickFormatter={value => `${fmt(value)}억`} width={52} /><Tooltip content={<ChartTip format={value => `${fmt(value, 2)}억원`} />} />
-            <ReferenceLine y={0} stroke="#DC2626" strokeDasharray="4 4" label={{ value: '0원', position: 'insideTopLeft', fill: '#DC2626', fontSize: 10 }} />
-            {goals?.minimum_operating_cash?.value != null && <ReferenceLine y={Number(goals.minimum_operating_cash.value) / 1e8} ifOverflow="extendDomain" stroke="#D97706" strokeDasharray="6 4" label={{ value: `최소 운영자금 ${won(goals.minimum_operating_cash.value)}`, position: 'insideTopLeft', fill: '#D97706', fontSize: 10 }} />}
-            <Area type="linear" dataKey="balance" name={scenarioNames[scenario]} stroke="url(#cash-stroke)" fill="url(#cash-fill)" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} connectNulls={false} />
-            {cashLow && <ReferenceDot x={cashLow.date} y={cashLow.balance} r={4} fill="#DC2626" stroke="#fff" label={{ value: `${fmt(cashLow.balance, 2)}억`, position: 'top', fill: '#DC2626', fontSize: 11 }} />}
-          </AreaChart></ResponsiveContainer></div>
+          <CashSummary value={selectedCash} minimumCashConfigured={goals?.minimum_operating_cash?.value != null} />
+          <CashFlowChart points={cashChart} name={scenarioNames[scenario]} minimumCash={goals?.minimum_operating_cash?.value} />
           <div className="dash-chart-caption"><StateTag status={selectedCash.status} generated={selectedCash.generated_data} /><span>{scenarioNames[scenario]} · 원천 기준일 {summary.erp_snapshot_as_of || summary.as_of} · {scenario === 'fx' ? `${sourceDate ? `환율 관측일 ${sourceDate} · ` : ''}${fxAssumption || '관측 환율 유지 가정'}` : scenario === 'confirmed' ? '확정 원화 거래 · 외화 미반영' : scenario === 'investment' ? '확정·예상 거래 및 미승인 투자 포함 · 외화 미반영' : '확정·예상 거래 포함 · 외화 미반영'}</span></div>
         </> : <Empty title={scenario === 'fx' ? '외화 포함 전망을 사용할 수 없습니다' : '현금흐름 데이터 미확보'} detail={summary.cash_flow?.[scenario]?.limitations?.join(' · ') || '선택한 시나리오의 현금흐름 값이 없습니다.'} />}
       </Panel>
@@ -297,16 +261,16 @@ export default function Dashboard() {
     <div className="dash-financial-grid">
       <Panel title={<><span className="finance-title-icon" aria-hidden="true">▥</span>최근 12개월 재무 추이</>} subtitle={trend.length ? `${trend[0].month} – ${trend[trend.length - 1].month} · 완료 월 기준` : '내부 재무 원천'} className="dash-trend-panel">
         <div className="finance-highlights"><div><small>최근 매출</small><strong>{won(fv?.revenue)}</strong></div><div><small>영업이익</small><strong>{won(fv?.operating_profit)}</strong></div><div><small>영업이익률</small><strong>{fv?.operating_margin_percent == null ? '미산출' : `${fmt(fv.operating_margin_percent)}%`}</strong></div></div>
-        {trendData.length ? <div className="dash-chart-wrap dash-trend-chart"><div className="finance-axis-labels"><span>매출 (억원 · 좌)</span><span>영업이익 (억원 · 우)</span></div><ResponsiveContainer width="100%" height="100%"><ComposedChart data={trendData} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}><CartesianGrid stroke="#E2E8F0" vertical={false} /><XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748B' }} tickFormatter={value => value.slice(2)} tickLine={false} axisLine={false} minTickGap={18} /><YAxis yAxisId="revenue" domain={[dataMin => Math.min(0, dataMin), 'auto']} tick={{ fontSize: 11, fill: '#64748B' }} tickLine={false} axisLine={false} width={42} /><YAxis yAxisId="profit" orientation="right" domain={[dataMin => Math.min(0, dataMin), 'auto']} tick={{ fontSize: 11, fill: '#64748B' }} tickLine={false} axisLine={false} width={42} /><Tooltip content={<ChartTip format={value => `${fmt(value, 2)}억원`} />} /><Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} /><Bar fill="#A9C4FA" yAxisId="revenue" dataKey="revenue" name="매출 (좌)" radius={[4, 4, 0, 0]} isAnimationActive={false}>{trendData.map((row, i) => <Cell key={row.month} fill={i === trendData.length - 1 ? '#2563EB' : '#A9C4FA'} />)}</Bar><Line yAxisId="profit" type="linear" dataKey="operatingProfit" name="영업이익 (우)" stroke="#0D9488" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} /></ComposedChart></ResponsiveContainer></div> : <Empty title="완료 월 재무 추이 미확보" detail={financial?.limitations?.join(' · ')} />}
+        {trendData.length ? <FinancialTrendChart data={trendData} /> : <Empty title="완료 월 재무 추이 미확보" detail={financial?.limitations?.join(' · ')} />}
         {fv?.current_month_full_period && <div className="dash-period-note">{fv.current_month_full_period.month} 전체 월 자료 {won(fv.current_month_full_period.revenue)} · 기간이 완료되지 않아 확정 실적에서 제외</div>}
         <div className="dash-chart-caption"><StateTag status={financial?.status} generated={financial?.generated_data} /><span>단위 억원 · 순이익 {fv?.net_income == null ? '미산출' : won(fv.net_income)} · 부채비율 {fv?.debt_ratio_percent == null ? '미산출' : `${fmt(fv.debt_ratio_percent)}%`} · 유동비율 {fv?.current_ratio_percent == null ? '미산출' : `${fmt(fv.current_ratio_percent)}%`}</span></div>
       </Panel>
 
       <Panel title={<><span className="finance-title-icon" aria-hidden="true">◷</span>비용 구성</>} subtitle={`${financial?.period?.from?.slice(0, 7) || '기준 기간 미확인'} · 기존 재무 비용 항목`} className="dash-cost-panel">
-        {costs.length ? <><div className="finance-cost-layout">{costChartable && <div className="finance-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={costs} dataKey="amount" nameKey="name" innerRadius="68%" outerRadius="90%" paddingAngle={1} isAnimationActive={false}>{costs.map((row, index) => <Cell key={row.name} fill={costColors[index]} />)}</Pie><Tooltip formatter={value => [`${fmt(value, 2)}억원 · ${fmt(value / costTotal * 100)}%`, '비용']} /></PieChart></ResponsiveContainer><div className="finance-donut-center"><small>총 비용</small><strong>{fmt(costTotal, 2)}</strong><small>억원</small></div></div>}<div className="finance-cost-legend">{costs.map((item, index) => <div key={item.name}><span><i style={{ background: costColors[index] }} />{item.name}</span><b>{fmt(item.amount, 2)}억</b><small>{costChartable ? `${fmt(item.amount / costTotal * 100)}%` : '비율 미산출'}</small></div>)}</div></div>{!costChartable && <p className="finance-note">비용 전체 항목이 없거나 음수 또는 합계가 0이어서 금액만 표시합니다.</p>}<div className="dash-cost-foot"><StateTag status={financial?.status} generated={financial?.generated_data} /><span>ERP 인건비 별도 합산 없음</span></div></> : <Empty title="비용 상세 미확보" detail="0원과 항목 미제공을 구분해 표시합니다." />}
+        {costs.length ? <><CostDonut costs={costs} /><div className="dash-cost-foot"><StateTag status={financial?.status} generated={financial?.generated_data} /><span>ERP 인건비 별도 합산 없음</span></div></> : <Empty title="비용 상세 미확보" detail="0원과 항목 미제공을 구분해 표시합니다." />}
       </Panel>
       <Panel title={<><OperationIcon kind="chart" />수익성과 집중도</>} subtitle="완료 월 내부 실적" className="dash-performance-panel" action={<div className="dash-tabs"><button aria-pressed={performanceView === 'products'} onClick={() => setPerformanceView('products')}>제품별 수익성</button><button aria-pressed={performanceView === 'customers'} onClick={() => setPerformanceView('customers')}>거래처 집중도</button></div>}>
-        {(performanceView === 'products' ? products : customers).length ? <><div className="finance-ranking">{(performanceView === 'products' ? products : customers.slice(0, 5)).map((row, index) => { const val = performanceView === 'products' ? row.margin_percent : row.concentration_percent; const exceed = performanceView === 'customers' && customerLimit != null && val != null && val > customerLimit; const width = val == null ? 0 : Math.min(100, Math.abs(val) / (performanceView === 'products' ? marginScale : 100) * (hasNegativeMargin && performanceView === 'products' ? 50 : 100)); return <div className="finance-rank-row" key={`${row.name}-${index}`}><div className="finance-rank-title"><strong title={row.name}>{performanceView === 'customers' && `${index + 1}. `}{row.name}</strong><b className={exceed ? 'finance-exceed' : ''}>{val == null ? '미산출' : `${fmt(val)}%`}</b></div><div className={`finance-rank-track ${performanceView === 'products' && hasNegativeMargin ? 'finance-rank-track--signed' : ''}`}>{val != null && <span style={{ width: `${width}%`, left: performanceView === 'products' && hasNegativeMargin ? val < 0 ? `${50 - width}%` : '50%' : '0', background: performanceView === 'products' ? val < 0 ? '#DC2626' : '#14B8A6' : exceed ? '#D97706' : '#2563EB' }} />}</div>{performanceView === 'products' && <small>매출 {won(row.revenue)}</small>}</div> })}</div><p className="finance-note">{performanceView === 'products' ? `수익률 공통 범위 ${hasNegativeMargin ? `−${fmt(marginScale)}% ~ ` : '0 ~ '}${fmt(marginScale)}%` : `최대 비중 ${customers[0]?.concentration_percent == null ? '미확보' : `${fmt(customers[0].concentration_percent)}%`} · 설정 기준 ${customerLimit == null ? '미설정' : `${fmt(customerLimit)}%`} (기준 기간 확인 필요)`}</p></> : <Empty title="해당 기간 데이터 미확보" detail="내부 실적을 확인해 주세요." />}
+        {(performanceView === 'products' ? products : customers).length ? <RankingBars view={performanceView} products={products} customers={customers} customerLimit={customerLimit} /> : <Empty title="해당 기간 데이터 미확보" detail="내부 실적을 확인해 주세요." />}
         <div className="dash-chart-caption"><StateTag status={financial?.status} generated={financial?.generated_data} /><span>{performanceView === 'products' ? '제품별 수익률' : '거래처별 매출 비중'}</span></div>
       </Panel>
     </div>

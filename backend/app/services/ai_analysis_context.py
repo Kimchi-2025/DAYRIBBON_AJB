@@ -1,13 +1,14 @@
 """기존 분석 결과를 후속 AI 소비용 소형 근거 Context로 투영한다."""
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import json
 
 from .external_environment_analysis import build_external_environment_view
-from .erp_demo_provider import VersionedDemoERPProvider
 
-CONTEXT_VERSION = "7-5-A.2"
+CONTEXT_VERSION = "7-5-A.4"
+# Finance 사건 섹션의 직렬화 입력 상한. 사건 수가 아닌 바이트 예산으로 관리한다.
+FINANCE_EVENT_BUDGET_BYTES = 96 * 1024
 INTERNAL_AREAS = (
     "financial", "sales", "order_backlog", "purchasing", "inventory",
     "production", "liquidity", "foreign_exposure", "integrated_impacts",
@@ -79,6 +80,9 @@ def _compact_section(area, value, as_of):
                 "first_cash_shortage": forecast.get("first_cash_shortage"),
                 "first_below_minimum": forecast.get("first_below_minimum"),
                 "additional_liquidity_required": forecast.get("required_liquidity"),
+                # 주간 잔액·유출입 시리즈 — 월간 보고서 현금흐름 그래프의 원본(건당 소량).
+                "weekly": forecast.get("weekly") or [],
+                "weekly_flows": forecast.get("weekly_flows") or [],
                 "debt_schedules": schedule(entry.get("debt_schedules", [])),
                 "receivable_schedule": schedule(entry.get("receivable_schedule", [])),
                 "payable_schedule": schedule(entry.get("payable_schedule", [])),
@@ -192,6 +196,8 @@ def _compact_section(area, value, as_of):
         )}, "scenarios": {name: {key: scenario.get(key) for key in (
             "first_shortage", "maximum_shortage_qty", "purchase_required_qty",
             "purchase_basis", "assumption",
+            # 자재별 부족 전망 그래프의 원본 — {date, balance} 최대 ~14점/시나리오.
+            "trajectory",
         )} for name, scenario in row.get("scenarios", {}).items()}} for row in data]
         for row in data:
             lead = row.get("lead_days")
@@ -224,7 +230,137 @@ def _compact_section(area, value, as_of):
     return _evidence(area, data, meta, as_of)
 
 
-def build_ai_analysis_context(company_context, summary, finance_available=True):
+def _profile_keywords(profile):
+    keywords = set()
+    for field in ("products", "key_customers", "raw_materials",
+                  "interest_areas", "risk_concerns"):
+        value = profile.get(field)
+        for item in (value if isinstance(value, (list, tuple)) else [value]):
+            text = str(item or "").strip()
+            if len(text) >= 2:
+                keywords.add(text)
+    return keywords
+
+
+def _event_profile_hits(event, keywords):
+    analysis = event.get("analysis") or {}
+    haystack = " ".join(str(part) for part in [
+        event.get("title") or "",
+        *[row.get("name") for row in analysis.get("entities") or []],
+        *[row.get("name") for impact in analysis.get("expected_impacts") or []
+          for row in impact.get("affected_entities") or []],
+        *(analysis.get("products_technologies_commodities") or []),
+    ]).casefold()
+    return sorted({k for k in keywords if k.casefold() in haystack})
+
+
+def _finance_event_tier(event, strong_hits, company_industries):
+    """Finance 제공 필드만 사용하는 단순 관련성 분류. 0이 가장 관련이 높다."""
+    analysis = event.get("analysis") or {}
+    industry_relations = [item for impact in analysis.get("expected_impacts") or []
+                          for item in impact.get("industry_impacts") or []]
+    direct_industry = any(item.get("industry_id") in company_industries
+                          and item.get("relationship") == "direct" for item in industry_relations)
+    related_industry = direct_industry or bool(
+        set(analysis.get("industry_ids") or []) & company_industries) or any(
+        item.get("industry_id") in company_industries for item in industry_relations)
+    official = event.get("event_type") == "official_document"
+    if strong_hits or direct_industry or (official and related_industry):
+        return 0
+    if related_industry or official:
+        return 1
+    return 2
+
+
+def _slim_finance_event(event):
+    """그룹 요약·구조화 분석만 유지하고 기사 스니펫·해시·중복 출처 상세는 제외한다."""
+    analysis = event.get("analysis") or {}
+    rep = event.get("representative_article") or {}
+    return {
+        "evidence_id": f"finance_event:{event.get('event_id')}",
+        "event_id": event.get("event_id"),
+        "event_type": event.get("event_type"),
+        "title": event.get("title"),
+        "event_date": event.get("event_date"),
+        "event_date_basis": event.get("event_date_basis"),
+        "official_url": event.get("official_url"),
+        "representative_source": ({key: rep.get(key) for key in (
+            "document_id", "source_id", "title", "source", "published_at", "url")}
+            if rep else None),
+        "source_ids": event.get("source_ids"),
+        "source_periods": event.get("source_periods"),
+        "analysis": {key: analysis.get(key) for key in (
+            "observed_facts", "entities", "industry_ids", "countries_regions",
+            "products_technologies_commodities", "supply_chain_relations",
+            "expected_impacts", "unresolved_fields", "program_implementation_periods")},
+    }
+
+
+def _select_finance_events(events, company_context, as_of):
+    """event_id 중복·미래 사건을 제외하고 바이트 예산까지 관련성 순으로 선별한다."""
+    profile = company_context.get("company") or {}
+    industries = set((company_context.get("template") or {}).get("analysis_areas") or [])
+    keywords = _profile_keywords(profile)
+    seen, prepared = set(), []
+    for event in events or []:
+        event_id = event.get("event_id")
+        if not event_id or event_id in seen:
+            continue
+        event_date = (event.get("event_date") or "")[:10]
+        if event_date and event_date > as_of:
+            continue
+        seen.add(event_id)
+        hits = _event_profile_hits(event, keywords)
+        prepared.append((_finance_event_tier(event, hits, industries), event, hits))
+    prepared.sort(key=lambda row: row[1].get("event_date") or "", reverse=True)
+    prepared.sort(key=lambda row: row[0])
+    selected, used, dropped = [], 0, 0
+    for tier, event, hits in prepared:
+        slim = _slim_finance_event(event)
+        slim["company_relevance"] = {"tier": tier, "matched_profile_terms": hits}
+        size = len(json.dumps(slim, ensure_ascii=False, default=str).encode("utf-8"))
+        if selected and used + size > FINANCE_EVENT_BUDGET_BYTES:
+            dropped += 1
+            continue
+        used += size
+        selected.append(slim)
+    return selected, len(prepared), dropped, used
+
+
+def adopted_decisions(db, company_id, limit=20):
+    """기업의 채택(수용)된 의사결정과 후속 조치 상태 — 신규 AI 분석 Context용 읽기 전용 목록.
+
+    채택 ≠ 실행 완료: 후속 조치 상태만 실제 진행을 나타낸다.
+    """
+    from ..models import Decision, FollowUp
+    rows = db.query(Decision).filter(Decision.company_id == company_id,
+                                     Decision.deleted_at.is_(None),
+                                     Decision.decision == "수용") \
+        .order_by(Decision.created_at.desc(), Decision.id.desc()).limit(limit).all()
+    items = []
+    for d in rows:
+        follow_ups = db.query(FollowUp).filter_by(company_id=company_id, decision_id=d.id) \
+            .order_by(FollowUp.id).all()
+        items.append({
+            "decision_id": d.id, "title": d.title, "status": d.status,
+            "assignee": d.assignee, "due_date": d.due_date,
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+            "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+            "links": {"analysis_result_id": d.analysis_result_id, "strategy_id": d.strategy_id,
+                      "meeting_id": d.meeting_id, "simulation_id": d.simulation_id},
+            "follow_ups": [{"title": f.title, "status": f.status, "due_date": f.due_date,
+                            "result": f.result} for f in follow_ups],
+        })
+    return {"generated_at": datetime.utcnow().isoformat() + "Z",
+            "scope": ("실제 채택(수용)된 의사결정만 — 검토 대기·보류·기각 안건은 확정 전략이 아니다. "
+                      "status는 처리 상태(검토 대기/검토 중/진행 중/처리 완료)이고 "
+                      "follow_ups의 status·result만 실제 실행 진행·성과를 나타낸다. "
+                      "이미 채택된 사실이나 실행 상태를 임의로 변경하지 않는다."),
+            "decision_count": len(items), "items": items}
+
+
+def build_ai_analysis_context(company_context, summary, finance_available=True,
+                              management_decisions=None):
     """기존 계산값만 인용하고 원본 ERP 행과 Finance 전체 카탈로그는 포함하지 않는다."""
     as_of = summary["as_of"]
     profile = company_context["company"]
@@ -276,17 +412,49 @@ def build_ai_analysis_context(company_context, summary, finance_available=True):
         "status": external.get("status", "unavailable") if finance_available else "unavailable",
     }
     evidence["scenario_reference_registry"] = _scenario_reference_registry(evidence)
+    erp_src = summary.get("erp_source") or {}
+    risk_items = summary.get("detected_risks")
+    if risk_items is None:
+        from .analysis_engine import _management_risk_candidates
+        risk_items = _management_risk_candidates(summary)
+    risk_applicable = (erp_src.get("provider") == "demo_erp"
+                       and erp_src.get("generated_data") is True
+                       and erp_src.get("selected_source") == "demo")
+    evidence["detected_risks"] = {
+        "id": f"detected_risks:{as_of}:{'ERP' if risk_applicable else 'unassessed'}",
+        "value": {
+            "status": "available" if risk_applicable else "unavailable",
+            "count": len(risk_items),
+            "analysis_as_of": as_of,
+            "erp_snapshot_as_of": summary.get("erp_snapshot_as_of"),
+            "items": [{key: candidate.get(key) for key in (
+                "related_type", "severity", "category", "subject",
+                "expected_date", "scenario_key", "scenario", "evidence", "screen",
+            )} for candidate in risk_items],
+            "evaluation_basis": ("대시보드·알림 센터와 동일한 최신 평가 결과 — "
+                                 "알림 읽음·확인 상태와 무관하며 과거 알림 이력은 포함하지 않음"),
+        },
+        "unit": None, "period": as_of,
+        "source": ["ERP"] if risk_applicable else ["UNKNOWN"],
+        "source_ref": "management-analysis summary detected_risks",
+        "observation_type": "calculated",
+        "generated_data": erp_src.get("generated_data") if risk_applicable else None,
+        "status": "available" if risk_applicable else "unavailable",
+        "limitations": [] if risk_applicable else [
+            "이 ERP 출처에서는 위험 평가가 활성화되지 않았습니다."],
+    }
     finance_news = external.get("news_analysis") or {"status": "unavailable", "events": []}
-    finance_events = []
-    for event in finance_news.get("events", []):
-        event_date = (event.get("event_date") or "")[:10]
-        if event_date and event_date > as_of:
-            continue
-        finance_events.append({"evidence_id": f"finance_event:{event.get('event_id')}", **event})
+    finance_events, candidate_count, dropped_count, selected_bytes = _select_finance_events(
+        finance_news.get("events", []), company_context, as_of)
     evidence["finance_event_analysis"] = {
         "id": f"finance_event_analysis:{as_of}:Finance",
         "value": {"status": finance_news.get("status", "unavailable"),
-                  "count": len(finance_events), "events": finance_events},
+                  "candidate_count": candidate_count,
+                  "count": len(finance_events),
+                  "dropped_count": dropped_count,
+                  "selection_bytes": selected_bytes,
+                  "byte_budget": FINANCE_EVENT_BUDGET_BYTES,
+                  "events": finance_events},
         "unit": None, "period": {"end": as_of}, "source": ["Finance"],
         "source_ref": "GET /api/news-sns/industry-trends/external-environment-analysis",
         "observation_type": "preanalyzed_event_results", "generated_data": False,
@@ -305,12 +473,14 @@ def build_ai_analysis_context(company_context, summary, finance_available=True):
     }
     evidence["external_environment"]["value"].update(source_status)
     settings = company_context["settings"]
-    package = VersionedDemoERPProvider().manifest
+    erp_source = summary.get("erp_source") or {}
     identity = {
         "company_id": company_context["company_id"], "as_of": as_of,
         "erp_snapshot_as_of": summary.get("erp_snapshot_as_of"),
         "settings_revision": sha256(json.dumps(settings, sort_keys=True, default=str).encode()).hexdigest(),
-        "data_version": package.get("version"),
+        "data_version": erp_source.get("version"),
+        "erp_provider": erp_source.get("provider"),
+        "erp_snapshot_id": erp_source.get("snapshot_id"),
     }
     result = {
         "contract_version": CONTEXT_VERSION,
@@ -322,6 +492,10 @@ def build_ai_analysis_context(company_context, summary, finance_available=True):
         "external_ai_allowed": profile.get("allow_external_ai") is True
             and settings.get("data_preferences", {}).get("allow_external_ai", True) is True,
         "evidence": evidence,
+        # 이전에 실제 채택(수용)된 경영진 의사결정 — 재검토 권고는 가능하나
+        # 채택 사실·실행 상태를 임의로 바꾸지 않는다. 분석 생성 시점 스냅샷.
+        "management_decisions": management_decisions,
+        "erp_source": deepcopy(erp_source),
         "known_unintegrated_sources": source_status,
         "limitations": summary.get("limitations", []),
     }

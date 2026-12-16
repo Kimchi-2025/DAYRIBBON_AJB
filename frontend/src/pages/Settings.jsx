@@ -249,8 +249,18 @@ export default function Settings() {
               </label>)}
             </div>
             <div><div className="mb-2 text-xs font-semibold text-slate-700">분석 데이터 범위 선택</div><div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
-              {[["include_internal", "내부 입력 데이터"], ["include_erp", "ERP 데이터(현재 미연결)"], ["include_external", "Finance·뉴스 외부 데이터"], ["allow_generated_data", "시연용 생성 데이터 포함"]].map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" disabled={!canWrite} checked={!!analysisSettings.data_preferences[key]} onChange={e => setAnalysisSettings({ ...analysisSettings, data_preferences: { ...analysisSettings.data_preferences, [key]: e.target.checked } })} />{label}</label>)}
-            </div><p className="mt-2 text-[11px] text-slate-400">선택은 분석 범위 설정이며 외부 API나 ERP 연결을 생성하지 않습니다.</p></div>
+              {[["include_internal", "내부 입력 데이터"], ["include_erp", "ERP 데이터 분석 포함"], ["include_external", "Finance·뉴스 외부 데이터"], ["allow_generated_data", "개발용 생성 데이터 사용 허용"]].map(([key, label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" disabled={!canWrite} checked={!!analysisSettings.data_preferences[key]} onChange={e => setAnalysisSettings({ ...analysisSettings, data_preferences: { ...analysisSettings.data_preferences, [key]: e.target.checked } })} />{label}</label>)}
+            </div>
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <input type="checkbox" disabled={!canWrite} checked={analysisSettings.data_preferences.erp_source === 'external'}
+                  onChange={e => setAnalysisSettings({ ...analysisSettings, data_preferences: { ...analysisSettings.data_preferences, erp_source: e.target.checked ? 'external' : 'demo' } })} />
+                외부 ERP 연동 {analysisSettings.data_preferences.erp_source === 'external' ? 'ON' : 'OFF'}
+              </label>
+              <p className="mt-2 text-[11px] leading-5 text-slate-500">ON은 외부 ERP만 사용하며 장애 시 내부 생성 ERP로 대체하지 않습니다. OFF는 내부 ERP v4를 사용합니다(v5 준비 중). 두 모드 모두 ERP 데이터 사용 및 개발용 생성 데이터 허용 설정을 따릅니다.</p>
+              <p className="mt-1 text-[11px] text-slate-500">선택 출처: {analysisSettings.data_preferences.erp_source === 'external' ? '외부 ERP API' : '내부 생성 ERP v4'} · {sourceSummary.find(item => item.source === 'ERP')?.status || '상태 미확인'} · 외부 ERP는 개발용 생성 데이터로 표시</p>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400">ERP 출처는 기업별 설정으로 저장됩니다. ERP 데이터 분석을 끄면 두 출처 모두 분석에서 제외됩니다.</p></div>
             <div className="flex flex-wrap gap-2 text-[11px] text-slate-500">{sourceSummary.map((item, i) => <span key={`${item.source}-${item.area}-${i}`} className="rounded bg-slate-50 px-2 py-1">{item.source} · {item.area}: {item.status} · 생성 데이터 {item.generated_label}{item.record_count ? ` · ${item.record_count}건` : ''}</span>)}</div>
             {canWrite && <button className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm text-white hover:bg-brand-700">분석 설정 저장</button>}
           </form>
