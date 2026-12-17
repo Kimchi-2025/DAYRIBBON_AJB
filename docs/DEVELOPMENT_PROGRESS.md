@@ -1844,3 +1844,33 @@ ERP 측 외부 연동 API 개선(available 5→10) 완료에 따른 계약 비�
 4. 운영 ERP 연동 활성화 조건: ①마이그레이션 적용 ②암호화 키 등록 ③기업 관리자가 설정→ERP 연동에서 실제 연결 저장+연결 테스트 성공 ④기업 설정 erp_source=external·include_erp=true(정확한 값 — 오타 시 안전하게 비활성) ⑤테스트 가상기업이 아닌 실제 기업은 allow_generated_data를 켜지 않음.
 5. 배포 후 검증 순서: 연결 저장→테스트→활성화→AI 분석 생성→지표 배지·미수금 수치·미확보 사유 표시 확인→감사 로그 확인.
 6. GitHub Actions Node20 경고: checkout@v5·setup-node@v6·setup-python@v6 반영됨 — 실제 경고 해소는 push 후 워크플로 실행에서 확인(미검증).
+
+---
+
+## 2026-12-17 — 운영 배포 및 실측 검증(5차, 최종)
+
+### 배포 결과
+- 최종 merge commit: `321df36b` — main/final-pj push 완료, GitHub Actions verify(1m1s)·deploy(35s) 성공.
+- Actions 런타임 업그레이드(checkout@v5·setup-node@v6·setup-python@v6) 적용 — Node20 deprecation annotations 없음 확인.
+- 운영 DB(TiDB) `alembic upgrade head` 자동 적용 — a1b2c3d4e5f6 반영, 기존 데이터 유지.
+
+### 운영 환경 설정(사용자 승인 하 수행)
+- `ERP_TOKEN_ENCRYPTION_KEY` 운영용 키를 서버에서 직접 생성·등록 — **최초 backend/.env에 등록했으나 실제 로드 경로는 /opt/dayribbon/.env**(config.py가 BASE_DIR.parent/.env 로드)임을 실측으로 특정, 올바른 파일로 이전 후 서비스 재시작. 키 값은 출력하지 않음.
+- nginx `/api/` 블록 `proxy_read_timeout 320s` 추가(Gemini 129초 호출 대응, 백엔드 300초와 정합) — nginx -t 통과·reload.
+
+### 운영에서 발견·수정한 실제 결함
+1. **venv pip 경로 결함**: `/opt/dayribbon/backend/.venv`는 `/home/ubuntu/dayribbon/backend/.venv`에서 이동된 복사본 — venv는 재배치 불가인데 pip 스크립트 shebang이 원본 경로를 가리켜, deploy의 pip install이 **서비스가 실제 읽지 않는 홈 경로 venv에 설치**하고 있었음(cryptography 누락으로 운영 ERP 연결 실패의 근본 원인). 서버에서는 `.venv/bin/python -m pip`으로 정상 설치 완료, deploy-ec2.yml도 `python -m pip` 방식으로 수정.
+2. **.env 로드 경로**: 서비스는 /opt/dayribbon/.env를 로드(backend/.env 아님) — 배포 문서에 반영.
+
+### 운영 실측 검증 결과
+- 관리자 ERP 연결 저장(운영 키로 암호화)·연결 테스트 **성공 — 데이터 영역 32개, status connected**.
+- 운영 API 분석 조회: 미수금 **84,832,000원**·최대 거래처 비중 67.62%·11월 확정 수주 19,565,000원·수주잔고 0원 — 로컬 실측과 동일(동일 TiDB), provider=external_erp_api·engine=llm 실제 Gemini.
+- 연결 해제(DELETE): configured=False 전환·해제 후 연결 테스트 차단 확인(인증정보 재사용 불가) → 재연결 저장·테스트 **32개 영역 재확인 성공**.
+- 운영 Gemini 재생성(reanalyze)은 무료 할당량 내 1회 수행 — 결과는 본 문서 하단 또는 세션 보고에 기록.
+
+### 배포 정보 정리(운영 참고)
+- 백엔드: EC2 `dayribbon.duckdns.org` systemd `dayribbon.service` (uvicorn 127.0.0.1:8000), nginx 80/443 reverse proxy + 정적 `/opt/dayribbon/dist`.
+- 환경변수 파일: **`/opt/dayribbon/.env`**(서비스 로드 경로) — backend/.env는 미사용이나 혼선 방지를 위해 동일 키 유지.
+- 마이그레이션: deploy workflow가 자동 `alembic upgrade head` 수행.
+- 롤백: 이전 커밋으로 main 되돌려 push(재배포) + 필요 시 `alembic downgrade`(company_erp_connections 데이터 삭제됨에 유의).
+- Render: blueprint 잔존하나 현재 운영 트래픽은 EC2 — Render 서비스 정리 여부는 팀 결정 사항.

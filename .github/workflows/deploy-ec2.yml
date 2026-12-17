@@ -81,7 +81,7 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes $EC2_USER@$EC2_HOST '
             set -e
             cd /opt/dayribbon/backend
-            .venv/bin/pip install -q -r requirements.txt
+            .venv/bin/python -m pip install -q -r requirements.txt
             .venv/bin/python -m alembic upgrade head
           '
 
