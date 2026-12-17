@@ -176,7 +176,8 @@ def _metric_values(tables, kind, as_of=None):
         return monthly[-1].get(key) if monthly else None
     if kind == "on_time_delivery":
         rows = ((tables.get("sales") or {}).get("delivery_monthly_punctuality") or [])
-        done = [r for r in rows if not r.get("progress")]
+        # 진행 월 누적은 완료 월 실적이 아니므로 다른 지표와 같이 월 기준으로 제외한다.
+        done = [r for r in rows if not r.get("progress") and (not current or str(r.get("month") or "") < current)]
         if done:
             return done[-1].get("percent")
         total = (tables.get("sales") or {}).get("delivery_on_time") or {}

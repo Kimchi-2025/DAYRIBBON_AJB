@@ -64,9 +64,17 @@ export function clearFormDraft(companyId, meetingId) {
   catch { /* 무시 */ }
 }
 
+// 안건 실행 사항 한 항목을 한 줄 텍스트로 — 구조화 객체와 기존 문자열 초안을 모두 처리한다.
+export function actionText(action) {
+  if (!action || typeof action !== 'object') return String(action || '')
+  const meta = [['담당', action.assignee], ['기한', action.due_date]]
+    .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(' · ')
+  return [action.title, action.description, meta && `(${meta})`].filter(Boolean).join(' — ')
+}
+
 // 안건 초안 → 의사결정 등록 폼 초기값(안건 등록은 별도 — 채택이 아니다).
 export function decisionDraftFrom(agenda, links) {
-  const lines = (label, items) => (items || []).length ? `${label}\n${items.join('\n')}` : ''
+  const lines = (label, items) => (items || []).length ? `${label}\n${items.map(actionText).join('\n')}` : ''
   const refs = [['회의', links?.meeting_id && '#' + links.meeting_id],
     ['분석', links?.analysis_result_id && '#' + links.analysis_result_id],
     ['시뮬레이션', (links?.simulation_ids || []).map(id => '#' + id).join(', ')]]

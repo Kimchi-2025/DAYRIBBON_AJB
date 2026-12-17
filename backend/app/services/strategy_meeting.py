@@ -24,28 +24,39 @@ SYSTEM = """당신은 중소기업 CEO의 의사결정을 지원하는 전문 AI
 
 AGENDA_SYSTEM = """당신은 중소기업 CEO의 경영전략 회의록을 의사결정 안건으로 정리하는 비서다.
 주어진 회의 대화에서 실제 논의된 내용만 구조화한다. 대화에 없는 담당자·기한·정량 효과를 임의로 만들지 않는다.
-이 안건은 CEO가 빠르게 검토하고 결정하는 문서다 — 상세 분석 보고서처럼 길게 쓰지 말고 항목별 2~4줄 내외로 간결하게 작성하며 동일 내용을 반복하지 않는다.
-- title: 안건명 — 핵심 전략을 표현하는 짧은 제목(한 문장).
-- problem: 핵심 문제(1~2문장).
-- proposal: 제안 결정 사항 — 핵심 항목 3~5개, 각 한 문장, 항목 사이는 줄바꿈으로 구분한다(합의가 없으면 가장 유력한 대안임을 명시).
-- actions: 주요 실행 사항 — 대화에서 언급된 것만, 항목별 한 문장.
-- expected_effects: 예상 효과 — 실제 수치 중심으로 간결하게, 시뮬레이션·분석에 근거한 것만 사용하고 계산된 수치가 있으면 출처를 함께.
-- preconditions: 상세 전제 조건·실행 조건(확인이 필요한 가정 포함) — 접기 영역에 표시되므로 필요한 조건을 누락하지 않는다.
-- risks: 주요 위험 및 미검증 사항 — 핵심 내용만.
-- assignee: 대화에서 확인된 담당 부서·담당자. 없으면 빈 문자열.
+이 안건은 CEO가 빠르게 검토하고 결정하는 한 장 요약 문서다 — 아래 고정 형식으로만 작성하고 항목별 장문 설명과 동일 내용 반복은 금지한다.
+- title: 안건명 — 핵심 전략을 표현하는 짧은 제목 한 줄.
+- problem: 핵심 문제 — 한 문장.
+- proposal: 제안 결정 사항 — 최대 3개 항목, 각 한 문장의 핵심 문구, 항목 사이는 줄바꿈으로 구분한다. 4개 이상이 되면 가장 중요한 3개만 남긴다(합의가 없으면 가장 유력한 대안임을 명시).
+- actions: 주요 실행 사항 — 대화에서 언급된 것만 최대 3개 항목, 4개 이상이 되면 우선순위가 높은 3개만 남긴다. 각 항목은 객체로 작성한다:
+  - title: 짧고 명확한 업무 제목 한 줄(무엇을 하는 과제인지)
+  - description: 구체적인 실행 내용 — 대화에서 확인된 금액·수량·방법·조건을 그대로 보존한다.
+  - assignee: 해당 실행 사항에 대화에서 명시된 담당 부서·담당자. 명시가 없으면 빈 문자열 — 안건 전체 담당을 복사하거나 임의 배정하지 않는다.
+  - due_date: 해당 실행 사항에 대화에서 명시된 기한(YYYY-MM-DD). 없으면 빈 문자열 — 추정 날짜를 만들지 않는다. 반복 수행하거나 조건 변경 시에만 수행하는 업무는 단일 날짜로 왜곡하지 말고 수행 조건을 description에 적는다.
+- expected_effects: 예상 효과 — 첨부된 시뮬레이션·분석의 변경 전후 핵심 수치만 최대 3개 항목으로 적고, 수치에는 시뮬레이션 ID 같은 출처를 함께 적는다.
+- risks: 잔존 위험·미검증 사항 — 불릿 최대 2개, 각 한 문장.
+- assignee: 대화에서 확인된 담당 부서·담당자를 간단히. 없으면 빈 문자열.
 - due_date: 대화에서 확인된 실행 기한(YYYY-MM-DD). 없으면 빈 문자열 — 추정 날짜를 만들지 않는다.
-- basis: 안건의 근거가 된 논의 흐름·참조 근거 요약(1~2문장).
-필수 수치·실행 조건·위험·근거는 생략하지 않는다. 스키마 JSON으로만 반환한다."""
+- preconditions: 상세 전제 조건·실행 조건(확인이 필요한 가정 포함) — 접기 영역에 표시되지만 필요한 조건은 누락하지 않는다. proposal·actions에서 뺀 상세 설명·배경·부가 조건도 여기에 적는다.
+- basis: 안건의 근거가 된 논의 흐름·참조 근거 요약(한 문장) — 접기 영역에 표시된다.
+proposal·actions의 개수 상한은 반드시 지킨다. 다만 상한을 채우기 위해 필수 수치·실행 조건·위험·근거를 버리지 말고 preconditions·basis로 옮긴다. 스키마 JSON으로만 반환한다."""
 
 AGENDA_SCHEMA = {"type": "object", "additionalProperties": False,
                  "properties": {
                      "title": {"type": "string", "maxLength": 300},
                      "problem": {"type": "string"},
                      "proposal": {"type": "string"},
-                     "actions": {"type": "array", "items": {"type": "string"}},
-                     "expected_effects": {"type": "array", "items": {"type": "string"}},
+                     "actions": {"type": "array", "maxItems": 3,
+                                 "items": {"type": "object", "additionalProperties": False,
+                                           "properties": {
+                                               "title": {"type": "string", "maxLength": 120},
+                                               "description": {"type": "string"},
+                                               "assignee": {"type": "string", "maxLength": 100},
+                                               "due_date": {"type": "string"}},
+                                           "required": ["title", "description", "assignee", "due_date"]}},
+                     "expected_effects": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
                      "preconditions": {"type": "array", "items": {"type": "string"}},
-                     "risks": {"type": "array", "items": {"type": "string"}},
+                     "risks": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
                      "assignee": {"type": "string", "maxLength": 100},
                      "due_date": {"type": "string"},
                      "basis": {"type": "string"}},
@@ -104,6 +115,10 @@ def load_context_snapshot(record):
                 if digest != record.details.get("context_hash"):
                     raise HTTPException(409, "불변 Context 내용의 hash 검증에 실패했습니다.")
             snapshot = json.loads(snapshot_json)
+    if snapshot is None:
+        # 재배포·다른 인스턴스로 파일 스냅샷이 없을 때 — 생성 시 DB에 함께
+        # 저장한 사본을 사용한다(내용은 아카이브 시점에 해시 검증된 동일 데이터).
+        snapshot = (record.details or {}).get("_context_snapshot_inline")
     return snapshot
 
 
@@ -265,6 +280,22 @@ def draft_decision(db, meeting, record, user):
         for key in ("actions", "expected_effects", "preconditions", "risks"):
             if not isinstance(draft[key], list):
                 raise ValueError(f"schema_type:{key}")
+        # 항목 수 상한을 넘은 내용은 삭제하지 않고 접기 영역(preconditions)으로 옮긴다.
+        caps = {"actions": 3, "expected_effects": 3, "risks": 2}
+        overflow = []
+        for key, cap in caps.items():
+            overflow += [x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
+                         for x in draft[key][cap:] if str(x).strip()]
+            draft[key] = draft[key][:cap]
+        for action in draft["actions"]:
+            if isinstance(action, dict):
+                action_due = str(action.get("due_date") or "").strip()
+                action["due_date"] = action_due if re.fullmatch(r"\d{4}-\d{2}-\d{2}", action_due) else ""
+        proposal_lines = [line.strip() for line in str(draft.get("proposal") or "").split("\n") if line.strip()]
+        overflow += proposal_lines[3:]
+        draft["proposal"] = "\n".join(proposal_lines[:3])
+        if overflow:
+            draft["preconditions"] = list(draft["preconditions"]) + overflow
         due = str(draft.get("due_date") or "").strip()
         if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
             due = ""  # 형식이 아닌 기한은 확정값으로 쓰지 않는다.
@@ -273,6 +304,12 @@ def draft_decision(db, meeting, record, user):
                               prompt_tokens=usage.get("prompt_tokens", 0),
                               completion_tokens=usage.get("completion_tokens", 0),
                               latency_ms=int((perf_counter() - started) * 1000))
+        # 초안을 회의 레코드에 함께 보관한다 — 다른 PC·브라우저에서도
+        # 후속 조치 후보로 재사용할 수 있도록 (localStorage 대체).
+        meeting.agenda_draft = {"draft": draft,
+                                "links": {"analysis_result_id": meeting.analysis_result_id,
+                                          "strategy_id": meeting.strategy_id, "meeting_id": meeting.id,
+                                          "simulation_ids": [s["simulation_id"] for s in attached]}}
         db.commit()
     except Exception as exc:
         llm_provider._log_call(db, meeting.company_id, "error", model=MODEL,

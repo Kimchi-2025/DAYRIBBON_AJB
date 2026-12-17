@@ -22,11 +22,9 @@ from .seed import seed
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 개발/테스트: create_all로 스키마 자동 생성.
-    # 운영: 스키마는 Alembic 마이그레이션이 관리한다 (Dockerfile CMD에서
-    # `alembic upgrade head` 선실행) — create_all과 마이그레이션의 충돌 방지.
-    if not IS_PROD:
-        Base.metadata.create_all(bind=engine)
+    # 우리 서비스 전용(TABLE_PREFIX) 테이블을 생성한다 — 없는 것만 만들고
+    # 기존 테이블·Alembic 이력에는 의존하지 않는다(공용 DB에서도 안전).
+    Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         if SEED_DEMO:

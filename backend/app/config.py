@@ -19,6 +19,11 @@ IS_PROD = APP_ENV == "production"
 # TiDB/MySQL 전환 시: mysql+pymysql://user:pass@host:4000/dayribbon
 # Render 등 PaaS PostgreSQL: postgres:// 접두어를 SQLAlchemy 형식으로 정규화
 _db_url = os.getenv("DATABASE_URL")
+# 팀 공용 TiDB 개별 항목(.env의 TIDB_*)로 접속 문자열을 조합한다.
+if not _db_url and os.getenv("TIDB_HOST"):
+    _db_url = (f"mysql+pymysql://{os.getenv('TIDB_USER', '')}:{os.getenv('TIDB_PASSWORD', '')}"
+               f"@{os.getenv('TIDB_HOST')}:{os.getenv('TIDB_PORT', '4000')}"
+               f"/{os.getenv('TIDB_DATABASE', 'dayribbon')}")
 if _db_url and _db_url.startswith("postgres://"):
     _db_url = "postgresql://" + _db_url[len("postgres://"):]
 if IS_PROD and (not _db_url or _db_url.startswith("sqlite")):
@@ -31,7 +36,12 @@ DATABASE_URL = _db_url or f"sqlite:///{DATA_DIR / 'dayribbon.db'}"
 # TiDB Cloud TLS CA 경로 (mysql 계열 접속 시 사용)
 DB_SSL_CA = os.getenv("DB_SSL_CA", "")
 # CA 파일 없이 시스템 CA로 TLS 강제 (TiDB Serverless 등 TLS 필수 접속용)
-DB_SSL_REQUIRED = os.getenv("DB_SSL_REQUIRED", "0") == "1"
+# TIDB_* 조합 접속은 TiDB Cloud(TLS 필수)로 간주해 기본 강제한다.
+DB_SSL_REQUIRED = os.getenv("DB_SSL_REQUIRED", "1" if os.getenv("TIDB_HOST") else "0") == "1"
+
+# 우리 서비스 전용 테이블 접두사 — 공용 TiDB의 기존 테이블과 충돌하지 않게 분리한다.
+# 접두사는 새 테이블 생성(create_all) 시에만 영향을 주며 기존 테이블은 건드리지 않는다.
+TABLE_PREFIX = os.getenv("TABLE_PREFIX", "drb_")
 
 # 커넥션 풀 (sqlite에는 pool_size 미적용)
 DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "5"))
@@ -88,6 +98,8 @@ ECOS_API_KEY = os.getenv("ECOS_API_KEY", "")      # 한국은행 ECOS
 DART_API_KEY = os.getenv("DART_API_KEY", "")      # DART 전자공시 (미구현)
 NEWS_API_KEY = os.getenv("NEWS_API_KEY", "")      # 뉴스 검색 API (RSS 수집에는 불필요)
 FINANCE_API_BASE_URL = os.getenv("FINANCE_API_BASE_URL", "http://127.0.0.1:8002").rstrip("/")
+# Finance EC2는 첫 조회 시 뷰 생성에 10초 이상 걸릴 수 있어 넉넉하게 둔다.
+FINANCE_API_TIMEOUT_SEC = float(os.getenv("FINANCE_API_TIMEOUT_SEC", "30"))
 
 
 # 수집 주기·타임아웃

@@ -3,7 +3,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from ..config import FINANCE_API_BASE_URL
+from ..config import FINANCE_API_BASE_URL, FINANCE_API_TIMEOUT_SEC
 from ..deps import get_current_user
 from ..models import User
 
@@ -21,7 +21,7 @@ def _proxy(path: str, params: list[tuple[str, str]]):
     if not FINANCE_API_BASE_URL:
         raise HTTPException(503, "Finance API 주소가 설정되지 않았습니다.")
     try:
-        response = httpx.get(f"{FINANCE_API_BASE_URL}{path}", params=params, timeout=15)
+        response = httpx.get(f"{FINANCE_API_BASE_URL}{path}", params=params, timeout=FINANCE_API_TIMEOUT_SEC)
         try:
             payload = response.json()
         except ValueError:

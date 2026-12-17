@@ -112,6 +112,17 @@ def _validate(data, *, follow_up=False):
         raise HTTPException(422, "실행 과제명을 입력하세요.")
 
 
+def _validate_combo(data, current=None):
+    # 모순 상태 최소 차단 — decision·status 변경 요청의 결과 조합만 검사한다.
+    # 레거시 레코드의 다른 필드 수정은 제한하지 않는다.
+    decision = data.get("decision", getattr(current, "decision", "") or "") or ""
+    status = data.get("status", getattr(current, "status", "") or "") or ""
+    if status == "진행 중" and decision != "수용":
+        raise HTTPException(409, "채택(수용)된 안건만 실행 진행 단계로 변경할 수 있습니다.")
+    if status == "처리 완료" and not decision:
+        raise HTTPException(409, "채택·보류·기각 결정 후 처리 완료할 수 있습니다.")
+
+
 @router.get("/decisions")
 def list_decisions(status: str | None = None, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
@@ -141,6 +152,7 @@ def get_decision(decision_id: int, user: User = Depends(get_current_user), db: S
 def create_decision(body: DecisionCreate, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     data = body.model_dump()
     _validate(data)
+    _validate_combo(data)
     context = _context(db, user, body)
     data.update(context["links"])
     d = Decision(company_id=user.company_id, **data, created_by=user.name)
@@ -158,6 +170,8 @@ def update_decision(decision_id: int, body: DecisionUpdate,
     data = body.model_dump(exclude_unset=True, exclude_none=True)
     confirmed = data.pop("confirm_incomplete", False)
     _validate(data)
+    if "status" in data or "decision" in data:
+        _validate_combo(data, d)
     if data.get("status") == "처리 완료" and d.status != "처리 완료" and not confirmed:
         remaining = db.query(FollowUp).filter(
             FollowUp.decision_id == d.id, FollowUp.company_id == user.company_id, FollowUp.status != "완료").count()
@@ -183,7 +197,9 @@ def delete_decision(decision_id: int, user: User = Depends(require_admin), db: S
 @router.post("/follow-ups")
 def create_followup(body: FollowUpCreate, user: User = Depends(require_write), db: Session = Depends(get_db)):
     if body.decision_id is not None:
-        _owned(db, Decision, body.decision_id, user, "의사결정")
+        decision = _owned(db, Decision, body.decision_id, user, "의사결정")
+        if decision.status == "처리 완료":
+            raise HTTPException(409, "처리 완료된 안건에는 후속 조치를 등록할 수 없습니다. 처리 재개 후 등록하세요.")
     data = body.model_dump(exclude={"analysis_result_id"})
     _validate(data, follow_up=True)
     f = FollowUp(company_id=user.company_id, created_by=user.name, **data)
@@ -199,7 +215,9 @@ def update_followup(fu_id: int, body: FollowUpUpdate,
                     user: User = Depends(require_write), db: Session = Depends(get_db)):
     f = _owned(db, FollowUp, fu_id, user, "후속 조치")
     if f.decision_id is not None:
-        _owned(db, Decision, f.decision_id, user, "의사결정")
+        # 처리 완료 안건은 조회 전용 — 후속 조치 변경이 필요하면 안건을 먼저 처리 재개한다.
+        if _owned(db, Decision, f.decision_id, user, "의사결정").status == "처리 완료":
+            raise HTTPException(409, "처리 완료된 안건의 후속 조치는 변경할 수 없습니다. 안건을 처리 재개하세요.")
     data = body.model_dump(exclude_unset=True, exclude_none=True)
     _validate(data, follow_up=True)
     for key, value in data.items():
@@ -207,3 +225,16 @@ def update_followup(fu_id: int, body: FollowUpUpdate,
     audit(db, user, "FOLLOWUP_UPDATE", "follow_up", f.id, str(data))
     db.commit()
     return _fu(f)
+
+
+@router.delete("/follow-ups/{fu_id}")
+def delete_followup(fu_id: int, user: User = Depends(require_write), db: Session = Depends(get_db)):
+    # 잘못 등록한 후속 조치 제거 — FollowUp은 별도 삭제 컬럼이 없어 물리 삭제한다.
+    f = _owned(db, FollowUp, fu_id, user, "후속 조치")
+    if f.decision_id is not None:
+        if _owned(db, Decision, f.decision_id, user, "의사결정").status == "처리 완료":
+            raise HTTPException(409, "처리 완료된 안건의 후속 조치는 삭제할 수 없습니다. 안건을 처리 재개하세요.")
+    audit(db, user, "FOLLOWUP_DELETE", "follow_up", f.id, f.title)
+    db.delete(f)
+    db.commit()
+    return {"id": f.id, "deleted": True}

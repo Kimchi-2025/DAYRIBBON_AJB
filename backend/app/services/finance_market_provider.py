@@ -37,8 +37,7 @@ def _shared_get(url, params, timeout, bucket):
 _shared_get.cache_clear = _shared_get_success.cache_clear
 
 
-from ..config import FINANCE_API_BASE_URL
-import os
+from ..config import FINANCE_API_BASE_URL, FINANCE_API_TIMEOUT_SEC
 
 
 class FinanceNewsError(Exception):
@@ -88,6 +87,8 @@ def _read_news_json(base_url, path, params, timeout, ttl, cache, refresh=False):
             raise ValueError("Finance articles array required")
         if path in {"disclosures", "policy"} and not isinstance(payload.get("items"), list):
             raise ValueError("Finance items array required")
+        if path.startswith("registry/") and not isinstance(payload.get("items"), list):
+            raise ValueError("Finance registry items array required")
         if path == "external-environment-analysis" and (
             not isinstance(payload.get("events"), list)
             or payload.get("status") in {"error", "timeout", "unavailable"}
@@ -109,7 +110,7 @@ def _read_news_json(base_url, path, params, timeout, ttl, cache, refresh=False):
 class FinanceMarketProvider:
     def __init__(self, base_url=None, timeout=None):
         self.base_url = (base_url or FINANCE_API_BASE_URL).rstrip("/")
-        self.timeout = timeout if timeout is not None else float(os.getenv("FINANCE_API_TIMEOUT_SEC", "15"))
+        self.timeout = timeout if timeout is not None else FINANCE_API_TIMEOUT_SEC
         self._catalog = None
         self._cache = {}
 
@@ -163,8 +164,8 @@ class FinanceMarketProvider:
             return {"status": status, "count": 0, "events": []}
 
     def read_industry_trends(self, path, params, *, refresh=False):
-        timeout = 10 if path == "news/group-articles" else self.timeout
-        ttl = 30 if path in {"news", "news/group-articles"} else 60
+        timeout = self.timeout
+        ttl = 30 if path in {"news", "news/group-articles", "registry/news"} else 60
         return _read_news_json(self.base_url, path, params, timeout, ttl,
                                _industry_cache, refresh)
 

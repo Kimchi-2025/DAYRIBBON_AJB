@@ -13,7 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY backend/alembic.ini ./
 COPY backend/alembic ./alembic
-COPY demo_data/hanbit_semiconductor/v4 /demo_data/hanbit_semiconductor/v4
+# ERP 시연 데이터 패키지(v1~v5 전체 — 선택은 ERP_DEMO_VERSION env)
+COPY demo_data/hanbit_semiconductor /demo_data/hanbit_semiconductor
 
 ENV DATABASE_URL=sqlite:////data/dayribbon.db \
     SEED_DEMO=0 \
@@ -23,4 +24,6 @@ ENV DATABASE_URL=sqlite:////data/dayribbon.db \
 VOLUME /data
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# 테이블 생성은 앱 시작 시 create_all이 담당한다 — 공용 TiDB의 기존
+# alembic_version과 무관하게 우리 테이블(TABLE_PREFIX)만 만든다.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

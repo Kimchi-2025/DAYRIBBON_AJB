@@ -567,7 +567,7 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
     let active = true;
     financeApi.marketComparison(preset.ids[0], preset.ids[1], days).then(data => {
       if (active) setServerComparison({key: comparisonKey, data});
-    }).catch(() => {if (active) setServerComparison({key: comparisonKey, data: null});});
+    }).catch(e => {if (active) setServerComparison({key: comparisonKey, data: null, error: e.message});});
     return () => {active = false;};
   }, [comparisonKey, comparisonStarted]);
   useEffect(() => {
@@ -629,7 +629,11 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
     {!comparisonStarted && <button type="button" onClick={() => setComparisonStarted(true)} className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">비교 데이터 조회</button>}
     {result ? <><div className="mt-3 flex flex-wrap gap-3" role="group" aria-label="비교 차트 범례">{names.map((name, index) => {const id = ids[index]; const visible = shown[id] !== false; return <span key={id} className="flex items-center gap-1"><button onClick={() => setShown(current => ({...current, [id]: !visible}))} aria-pressed={visible} className={`flex items-center gap-1.5 text-xs font-semibold ${visible ? 'text-slate-800' : 'text-slate-400 line-through'}`}><span className="h-2.5 w-2.5 rounded-full" style={{backgroundColor: COMPARISON_COLORS[index]}}/>{name}</button>{index > 1 && <button onClick={() => setAddedIds(current => current.filter(value => value !== id))} aria-label={`${name} 비교에서 제거`} className="text-xs text-slate-400 hover:text-slate-700">×</button>}</span>;})}</div>
       <div className="mt-2 h-[260px] w-full"><ResponsiveContainer width="100%" height="100%"><LineChart data={result.rows} margin={{top: 12, right: 14, bottom: 4, left: 2}}><CartesianGrid stroke="#e2e8f0" vertical={false} strokeDasharray="3 5"/><XAxis dataKey="time" tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => seconds ? new Date(value).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : String(value).slice(5)} minTickGap={30} tickLine={false}/><YAxis width={58} tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => `${number(value)}%`} tickLine={false} domain={['auto', 'auto']}/><Tooltip cursor={{stroke: '#94a3b8', strokeDasharray: '3 3'}} labelFormatter={value => timeText(value)} formatter={(value, name) => [priceMode ? signed(value) : `${number(value)}%`, name]} contentStyle={{fontSize: 11, borderRadius: 8}}/>{ids.map((id, index) => shown[id] !== false && <Line key={id} name={names[index]} dataKey={`v${index}`} stroke={COMPARISON_COLORS[index]} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false}/>)}</LineChart></ResponsiveContainer></div>
-      <p className="mt-2 text-[11px] leading-4 text-slate-500">{priceMode ? '정규화: (관측 가격 ÷ 기준일 가격 − 1) × 100.' : '금리 수준 원값 비교. 두 만기의 차이는 %p입니다.'} {seconds && '1초 관측 공백은 연결하지 않습니다.'}</p></> : <p className="flex h-[260px] items-center justify-center text-center text-xs text-slate-500">해당 기간에 선택 지표의 공통 관측 시점이 2개 미만이거나 조회할 수 없습니다.</p>}
+      <p className="mt-2 text-[11px] leading-4 text-slate-500">{priceMode ? '정규화: (관측 가격 ÷ 기준일 가격 − 1) × 100.' : '금리 수준 원값 비교. 두 만기의 차이는 %p입니다.'} {seconds && '1초 관측 공백은 연결하지 않습니다.'}</p></> : <p className="flex h-[260px] items-center justify-center text-center text-xs text-slate-500">{serverComparison?.key === comparisonKey && serverComparison.error
+      ? (/not supported/i.test(serverComparison.error)
+        ? 'Finance에서 지원하지 않는 비교 조합입니다. 다른 그룹 또는 지표를 선택하세요.'
+        : `비교 데이터 조회 실패 · ${serverComparison.error}`)
+      : '해당 기간에 선택 지표의 공통 관측 시점이 2개 미만이거나 조회할 수 없습니다.'}</p>}
     {priceMode && final?.v0 != null && final?.v1 != null && <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">최종 변화율 {names[0]} {signed(final.v0)} · {names[1]} {signed(final.v1)} · 차이 {signed(final.v0 - final.v1, ' %p')}</p>}
   </Panel>;
 });
@@ -719,6 +723,17 @@ export default function MarketDashboardPage({market, onMarket, range, onRange}) 
     }).catch(() => {if (active && generation === loadGeneration.current) setIndustryError('산업 지표 목록을 조회하지 못했습니다.');});
     return () => {active = false;};
   }, []);
+  // Finance 카탈로그에 없는 기본 시장(코스피·코스닥)은 시계열을 직접 불러 카드·워치리스트에 표시한다.
+  useEffect(() => {
+    let active = true;
+    const generation = loadGeneration.current;
+    const missing = Object.keys(MARKETS).filter(id => !markets[id] && marketMetadata[id]?.latestValue == null);
+    missing.forEach(id => financeApi.marketSeries(id, '1d', {max_points: 450, view: 'line'}).then(data => {
+      if (active && generation === loadGeneration.current && Array.isArray(data?.points))
+        setMarkets(previous => Object.fromEntries([...Object.entries(previous).filter(([key]) => key !== id), [id, data]].slice(-8)));
+    }).catch(() => {}));
+    return () => {active = false;};
+  }, [markets, marketMetadata]);
   useEffect(() => {
     if (indicatorId || (historyInterval === '1h' && historyCatalog.some(item => item.asset_id === market && item.intervals?.['1h'])) || markets[market]) return;
     let active = true;

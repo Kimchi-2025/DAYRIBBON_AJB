@@ -489,6 +489,9 @@ def run_executive_analysis(db, company_id, context, reanalyze=False, *, user=Non
                      "model": REPORT_MODEL, "reasoning_effort": REPORT_REASONING_EFFORT,
                      "analysis": analysis, "usage": usage,
                      "context_snapshot": str(context_snapshot_path.relative_to(Path(__file__).resolve().parents[2])),
+                     # 파일 스냅샷의 DB 내 사본 — 재배포·다른 인스턴스에서 파일이
+                     # 없어도 근거 스냅샷을 복원할 수 있다(API 응답에서는 제거된다).
+                     "_context_snapshot_inline": json.loads(input_json),
                      "raw_response_archive": str(archive_path.relative_to(Path(__file__).resolve().parents[2])),
                      "finish_reason": (response.get("choices") or [{}])[0].get("finish_reason"),
                      "input_bytes": len(input_json.encode()), "response_ms": elapsed_ms},

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, fmtAmount, fmtDate, fmtNum, fmtPair } from '../api'
 import { useAuth } from '../auth'
-import { clearDraft, decisionDraftFrom, loadDraft, saveDraft } from '../agendaDraft'
+import { actionText, clearDraft, decisionDraftFrom, loadDraft, saveDraft } from '../agendaDraft'
 import { Card, ErrorBox, Loading } from './ui'
 import './StrategyMeetingRoom.css'
 
@@ -219,19 +219,64 @@ function sessionSet(key, value) {
 /* 회의 대화 → AI 구조화 의사결정 안건 검토 패널.
    기본은 읽기 문서 모드 — '안건 수정'에서만 편집한다.
    안건 초안은 CEO가 수정 후 기존 의사결정 등록 경로로 확정한다 — 자동 채택하지 않는다. */
+// 안건 초안의 읽기 문서 뷰 — 회의실 패널과 의사결정 등록 화면이 함께 쓴다.
+export function AgendaDraftDoc({ draft, children }) {
+  const docList = (key, label, render) => (draft[key] || []).length > 0 && <div className="strategy-room__agenda-section">
+    <h4>{label}</h4><ul>{draft[key].map((line, i) => <li key={i}>{render ? render(line) : line}</li>)}</ul></div>
+  const docText = (key, label) => draft[key]?.trim() && <div className="strategy-room__agenda-section">
+    <h4>{label}</h4><p>{draft[key]}</p></div>
+  // 예상 효과는 변경 전 → 변경 후 수치를 나란히 강조한다(화살표가 없는 문구는 그대로 표시).
+  const docEffect = line => {
+    const m = String(line).match(/^([\s\S]*?)(\S+)\s*(?:→|->|⇒)\s*(\S+)([\s\S]*)$/)
+    if (!m) return line
+    return <span className="strategy-room__agenda-pair">
+      {m[1].trim() && <span>{m[1].trim()}</span>}<strong>{m[2]}</strong><i>→</i>
+      <strong className="strategy-room__agenda-after">{m[3]}</strong>
+      {m[4].trim() && <span className="strategy-room__agenda-src">{m[4].trim()}</span>}
+    </span>
+  }
+  // 실행 사항은 구조화 초안(제목·내용·담당·기한)과 기존 문자열 초안을 함께 지원한다.
+  const docAction = action => {
+    if (!action || typeof action !== 'object') return actionText(action)
+    const meta = [['담당', action.assignee], ['기한', action.due_date]]
+      .filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ')
+    return <span><strong>{action.title}</strong>
+      {action.description && ` — ${action.description}`}
+      {meta && <span className="strategy-room__agenda-src"> ({meta})</span>}</span>
+  }
+  // 결정 사항은 줄 단위 항목이면 목록으로, 기존 긴 초안은 문단 그대로 읽을 수 있게 유지한다.
+  const proposalLines = (draft.proposal || '').split('\n').map(line => line.trim()).filter(Boolean)
+  return <div className="strategy-room__agenda-doc">
+    <h4 className="strategy-room__agenda-title">{draft.title || '(안건명 미입력)'}</h4>
+    {docText('problem', '핵심 문제')}
+    {proposalLines.length > 1
+      ? <div className="strategy-room__agenda-section"><h4>제안 결정 사항</h4>
+        <ul>{proposalLines.map((line, i) => <li key={i}>{line}</li>)}</ul></div>
+      : docText('proposal', '제안 결정 사항')}
+    {docList('actions', '주요 실행 사항', docAction)}
+    {docList('expected_effects', '예상 효과', docEffect)}
+    {docList('risks', '잔존 위험')}
+    {(draft.assignee || draft.due_date) && <div className="strategy-room__agenda-section">
+      <h4>담당 및 기한</h4>
+      {draft.assignee && <p>담당 부서 {draft.assignee}</p>}
+      {draft.due_date && <p>실행 기한 {draft.due_date}</p>}</div>}
+    {(draft.preconditions?.length > 0 || draft.basis?.trim() || children) && <details className="strategy-room__agenda-more">
+      <summary>상세 실행 조건 및 참조 근거 보기</summary>
+      {docList('preconditions', '전제 조건·실행 조건')}
+      {draft.basis?.trim() && <div className="strategy-room__agenda-section"><h4>논의 근거</h4><p>{draft.basis}</p></div>}
+      {children}
+    </details>}
+  </div>
+}
+
 function AgendaDraftPanel({ draft, links, stale, editing, busy, registered, decisionId, displayAnalysisId,
                             onChange, onEdit, onRegister, onRegenerate, onDiscard, onClose, error }) {
   const list = (key, label) => <label className="strategy-room__field">
     <span>{label}</span>
-    <textarea rows={Math.min(4, Math.max(2, (draft[key] || []).length))} value={(draft[key] || []).join('\n')}
+    <textarea rows={Math.min(4, Math.max(2, (draft[key] || []).length))}
+      value={(draft[key] || []).map(key === 'actions' ? actionText : String).join('\n')}
       onChange={e => onChange(key, e.target.value.split('\n').filter(line => line.trim()))}/>
   </label>
-  const docList = (key, label) => (draft[key] || []).length > 0 && <div className="strategy-room__agenda-section">
-    <h4>{label}</h4><ul>{draft[key].map((line, i) => <li key={i}>{line}</li>)}</ul></div>
-  const docText = (key, label) => draft[key]?.trim() && <div className="strategy-room__agenda-section">
-    <h4>{label}</h4><p>{draft[key]}</p></div>
-  // 결정 사항은 줄 단위 항목이면 목록으로, 기존 긴 초안은 문단 그대로 읽을 수 있게 유지한다.
-  const proposalLines = (draft.proposal || '').split('\n').map(line => line.trim()).filter(Boolean)
   const refs = <p className="strategy-room__agenda-refs">
     기반 분석 {displayAnalysisId || (links?.analysis_result_id && '#' + links.analysis_result_id)}
     {' · 회의 #'}{links?.meeting_id}
@@ -260,7 +305,7 @@ function AgendaDraftPanel({ draft, links, stale, editing, busy, registered, deci
         {list('actions', '주요 실행 사항 (줄 단위)')}
         {list('expected_effects', '예상 효과 (줄 단위)')}
         {list('preconditions', '전제 조건·실행 조건 (줄 단위)')}
-        {list('risks', '주요 위험 및 미검증 사항 (줄 단위)')}
+        {list('risks', '잔존 위험 (줄 단위)')}
         <label className="strategy-room__field"><span>담당 부서·담당자</span>
           <input value={draft.assignee || ''} maxLength={100} placeholder="대화에서 확인되지 않으면 비워둡니다"
             onChange={e => onChange('assignee', e.target.value)}/></label>
@@ -268,27 +313,7 @@ function AgendaDraftPanel({ draft, links, stale, editing, busy, registered, deci
           <input type="date" value={draft.due_date || ''} onChange={e => onChange('due_date', e.target.value)}/></label>
         <label className="strategy-room__field"><span>논의 근거·참조</span>
           <textarea rows={2} value={draft.basis || ''} onChange={e => onChange('basis', e.target.value)}/></label>
-      </div> : <div className="strategy-room__agenda-doc">
-        <h4 className="strategy-room__agenda-title">{draft.title || '(안건명 미입력)'}</h4>
-        {docText('problem', '핵심 문제')}
-        {proposalLines.length > 1
-          ? <div className="strategy-room__agenda-section"><h4>제안 결정 사항</h4>
-            <ul>{proposalLines.map((line, i) => <li key={i}>{line}</li>)}</ul></div>
-          : docText('proposal', '제안 결정 사항')}
-        {docList('actions', '주요 실행 사항')}
-        {docList('expected_effects', '예상 효과')}
-        {docList('risks', '주요 위험 및 미검증 사항')}
-        {(draft.assignee || draft.due_date) && <div className="strategy-room__agenda-section">
-          <h4>담당 및 기한</h4>
-          <p>{[draft.assignee && '담당 ' + draft.assignee, draft.due_date && '실행 기한 ' + draft.due_date]
-            .filter(Boolean).join(' · ')}</p></div>}
-        <details className="strategy-room__agenda-more">
-          <summary>상세 실행 조건 및 참조 근거 보기</summary>
-          {docList('preconditions', '전제 조건·실행 조건')}
-          {draft.basis && <div className="strategy-room__agenda-section"><h4>논의 근거</h4><p>{draft.basis}</p></div>}
-          {refs}
-        </details>
-      </div>}
+      </div> : <AgendaDraftDoc draft={draft}>{refs}</AgendaDraftDoc>}
       {editing && refs}
       <ErrorBox error={error}/>
     </div>
@@ -787,7 +812,8 @@ export default function StrategyMeetingRoom({ analysis, canWrite, companyName, i
           </div>}
           {operation === 'open' && <p role="status" className="strategy-room__waiting">저장된 회의를 불러오는 중…</p>}
         </div>
-        <form className="strategy-room__composer" onSubmit={event => { event.preventDefault(); send(question) }}>
+        <form className="strategy-room__composer" hidden={Boolean(agenda && agendaOpen)}
+          onSubmit={event => { event.preventDefault(); send(question) }}>
           {selectedIds.length > 0 && <div className="strategy-room__composer-note">
             <span>다음 질문에 참조 {selectedIds.map(id => '#' + id).join(', ')}</span>
             <button type="button" className="strategy-room__text-button" disabled={!canSend}

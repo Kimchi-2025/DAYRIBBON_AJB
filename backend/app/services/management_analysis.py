@@ -350,6 +350,8 @@ def _external(company_profile, as_of, include_details=True, include_market_asset
                 "source": "EXTERNAL", "provider": "Finance API", "generated_data": False,
                 "limitations": ["Economic observations expose observation dates but not release dates or vintages; exact historical point-in-time reconstruction is unavailable.", "Stale values include their age and are not current real-time values.", "Foreign exchange conversion and combined market impact are not applied."]}
     external["news_analysis"] = market_provider.existing_event_analysis(end=as_of)
+    external["news"] = {"status": external["news_analysis"].get("status", "unavailable"),
+                        "events": external["news_analysis"].get("events", [])}
     return external, usdkrw, related_indicators
 
 

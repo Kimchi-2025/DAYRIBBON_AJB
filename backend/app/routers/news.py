@@ -47,7 +47,7 @@ def _check_period(start, end, max_days):
 @router.get("/finance-industry-trends/latest")
 def finance_industry_trends_latest(section: Literal["disclosures", "policy", "news"],
                                    refresh: bool = False, user: User = Depends(get_current_user)):
-    return _industry_response(user, "latest", {"section": section}, refresh)
+    return _industry_response(user, "latest", {"section": section, "view": "registry"}, refresh)
 
 
 @router.get("/finance-industry-trends/news/group-articles")
@@ -71,7 +71,7 @@ def finance_industry_trends(section: Literal["disclosures", "policy", "news"], s
         params.update(limit=limit, offset=offset, article_filter=article_filter)
         if industry_id:
             params["industry_id"] = industry_id
-    return _industry_response(user, section, params, refresh)
+    return _industry_response(user, f"registry/{section}", params, refresh)
 
 
 CATEGORIES = ["반도체", "정책", "거시경제", "공급망", "환율", "금리", "원자재", "수출입", "산업동향"]

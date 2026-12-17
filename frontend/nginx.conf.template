@@ -1,0 +1,27 @@
+# nginx 설정 템플릿 — 공식 nginx 이미지가 시작 시 /etc/nginx/templates/*.template을
+# envsubst로 conf.d에 렌더링한다. Cloud Run은 PORT를 자동 주입하고,
+# BACKEND_URL에 API 서비스 URL, NGINX_RESOLVER에 DNS 리졸버를 지정한다.
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+
+    # SPA 라우팅 — 모든 경로를 index.html로
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # /api는 백엔드로 프록시 (docker-compose: backend / Cloud Run: BACKEND_URL env)
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+    }
+
+    # 파일 20MB 제한은 백엔드에서 검사하고 멀티파트 요청에는 여유를 둔다.
+    location ~ ^/api/financial/upload(?:/preview)?$ {
+        client_max_body_size 21m;
+        proxy_pass ${BACKEND_URL};
+    }
+}

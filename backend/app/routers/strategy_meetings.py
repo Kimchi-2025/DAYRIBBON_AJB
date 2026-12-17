@@ -54,7 +54,7 @@ def detail(db, user, record):
     analysis = service.analysis_for(db, user.company_id, record.analysis_result_id)
     messages = db.query(StrategyMessage).filter_by(meeting_id=record.id).order_by(StrategyMessage.id).all()
     simulations = simulation_links.meeting_runs(db, user, record)
-    return {**header(record), "as_of": analysis.basis_date,
+    return {**header(record), "agenda_draft": record.agenda_draft, "as_of": analysis.basis_date,
             "financial_period": analysis.details.get("financial_period"),
             "strategies": analysis.details["analysis"].get("strategies", []),
             "key_issues": analysis.details["analysis"].get("key_issues", []),

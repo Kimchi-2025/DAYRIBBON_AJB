@@ -202,13 +202,16 @@ function NewsDetail({item,start,end,bypass,articleCache}) {
 }
 function GroupArticles({item,start,end,bypass,articleCache,representativeIds}) {
   const id = item.candidate_group_id;
-  const [articles,setArticles] = useState(() => articleCache.current.get(id) ?? null);
+  // Registry 이벤트는 관련 기사를 응답에 포함한다 — devt ID를 레거시 그룹 API에 보내지 않는다.
+  const embedded = Array.isArray(item.articles) && item.articles.length ? item.articles : null;
+  const [articles,setArticles] = useState(() => embedded ?? articleCache.current.get(id) ?? null);
   const [open,setOpen] = useState(false), [error,setError] = useState('');
   const pending = useRef(null);
   useEffect(() => () => pending.current?.abort(), []);
 
   async function load() {
     if (!id || articles !== null || pending.current) return;
+    if (String(id).startsWith('devt_')) { setArticles([]); return; }
     const c = new AbortController();
     pending.current = c;
     setError('');

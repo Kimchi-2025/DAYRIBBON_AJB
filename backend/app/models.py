@@ -6,6 +6,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .config import TABLE_PREFIX as TBL
 from .database import Base
 
 
@@ -14,7 +15,7 @@ def utcnow():
 
 
 class Company(Base):
-    __tablename__ = "companies"
+    __tablename__ = TBL + "companies"
     # DB 수준 중복 방지 — NULL(미등록)은 서로 다른 값으로 허용(SQLite·MySQL 공통)
     __table_args__ = (UniqueConstraint("business_number", name="uq_companies_business_number"),)
 
@@ -64,8 +65,8 @@ class Company(Base):
 class CompanyAnalysisSettings(Base):
     """기업별 분석 템플릿·목표·데이터 사용 설정."""
 
-    __tablename__ = "company_analysis_settings"
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    __tablename__ = TBL + "company_analysis_settings"
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), primary_key=True)
     sub_industry: Mapped[str] = mapped_column(String(100), default="")
     template_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     goals: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -75,12 +76,12 @@ class CompanyAnalysisSettings(Base):
 
 
 class User(Base):
-    __tablename__ = "users"
+    __tablename__ = TBL + "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 현재 활성 기업. 회원가입 직후(기업 미소속)에는 NULL
     company_id: Mapped[int | None] = mapped_column(
-        ForeignKey("companies.id"), index=True, nullable=True)
+        ForeignKey(TBL + "companies.id"), index=True, nullable=True)
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     name: Mapped[str] = mapped_column(String(100))
@@ -96,12 +97,12 @@ class User(Base):
 class Membership(Base):
     """사용자-기업 소속 관계 (사용자는 여러 기업 워크스페이스에 소속 가능)"""
 
-    __tablename__ = "memberships"
+    __tablename__ = TBL + "memberships"
     __table_args__ = (UniqueConstraint("user_id", "company_id", name="uq_membership"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     role: Mapped[str] = mapped_column(String(20), default="MEMBER")  # OWNER/ADMIN/MEMBER/VIEWER
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -112,10 +113,10 @@ class Membership(Base):
 class CompanyInvite(Base):
     """기업 사용자 초대. 초대 토큰은 해시로만 저장한다."""
 
-    __tablename__ = "company_invites"
+    __tablename__ = TBL + "company_invites"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     email: Mapped[str] = mapped_column(String(200), index=True)
     role: Mapped[str] = mapped_column(String(20), default="MEMBER")  # ADMIN/MEMBER/VIEWER (OWNER 초대 불가)
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
@@ -129,20 +130,20 @@ class CompanyInvite(Base):
 class PasswordResetToken(Base):
     """비밀번호 재설정 토큰 (해시 저장, 1회용). 이메일 발송 모듈 연동 대기 구조."""
 
-    __tablename__ = "password_reset_tokens"
+    __tablename__ = TBL + "password_reset_tokens"
 
     token_hash: Mapped[str] = mapped_column(String(128), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class AuthToken(Base):
-    __tablename__ = "auth_tokens"
+    __tablename__ = TBL + "auth_tokens"
 
     token: Mapped[str] = mapped_column(String(128), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -153,10 +154,10 @@ class InternalDataRegistration:
 
 
 class FinancialMonthly(InternalDataRegistration, Base):
-    __tablename__ = "financial_monthly"
+    __tablename__ = TBL + "financial_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     month: Mapped[str] = mapped_column(String(7), index=True)  # YYYY-MM
     revenue: Mapped[float] = mapped_column(Float, default=0)
     operating_profit: Mapped[float] = mapped_column(Float, default=0)
@@ -180,10 +181,10 @@ class FinancialMonthly(InternalDataRegistration, Base):
 
 
 class ProductMonthly(InternalDataRegistration, Base):
-    __tablename__ = "product_monthly"
+    __tablename__ = TBL + "product_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     month: Mapped[str] = mapped_column(String(7), index=True)
     product_name: Mapped[str] = mapped_column(String(200))
     revenue: Mapped[float] = mapped_column(Float, default=0)
@@ -193,10 +194,10 @@ class ProductMonthly(InternalDataRegistration, Base):
 
 
 class CustomerMonthly(InternalDataRegistration, Base):
-    __tablename__ = "customer_monthly"
+    __tablename__ = TBL + "customer_monthly"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     month: Mapped[str] = mapped_column(String(7), index=True)
     customer_name: Mapped[str] = mapped_column(String(200))
     country: Mapped[str] = mapped_column(String(100), default="")
@@ -206,10 +207,10 @@ class CustomerMonthly(InternalDataRegistration, Base):
 
 
 class MaterialPurchase(InternalDataRegistration, Base):
-    __tablename__ = "material_purchases"
+    __tablename__ = TBL + "material_purchases"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     month: Mapped[str] = mapped_column(String(7), index=True)
     material_name: Mapped[str] = mapped_column(String(200))
     amount_krw: Mapped[float] = mapped_column(Float, default=0)
@@ -221,14 +222,14 @@ class MaterialPurchase(InternalDataRegistration, Base):
 class MarketSeries(Base):
     """환율/금리/지수/원자재 등 범용 시계열 데이터"""
 
-    __tablename__ = "market_series"
+    __tablename__ = TBL + "market_series"
     # 기업·시리즈·월 조합은 하나만 존재 (수집 upsert의 중복 차단 키)
     __table_args__ = (
         UniqueConstraint("company_id", "series_key", "month", name="uq_market_series"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True, nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True, nullable=True)
     series_key: Mapped[str] = mapped_column(String(50), index=True)  # USD_KRW, BASE_RATE, KOSPI, ...
     series_name: Mapped[str] = mapped_column(String(200))
     unit: Mapped[str] = mapped_column(String(50), default="")
@@ -238,10 +239,10 @@ class MarketSeries(Base):
 
 
 class NewsItem(Base):
-    __tablename__ = "news_items"
+    __tablename__ = TBL + "news_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True, nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True, nullable=True)
     title: Mapped[str] = mapped_column(String(500))
     summary: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(200), default="(데모) 산업 뉴스")
@@ -263,14 +264,14 @@ class CompanyNewsScore(Base):
     영향 분석만 기업별로 저장한다.
     """
 
-    __tablename__ = "company_news_scores"
+    __tablename__ = TBL + "company_news_scores"
     __table_args__ = (
         UniqueConstraint("company_id", "news_item_id", name="uq_company_news_score"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    news_item_id: Mapped[int] = mapped_column(ForeignKey("news_items.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    news_item_id: Mapped[int] = mapped_column(ForeignKey(TBL + "news_items.id"), index=True)
     relevance_score: Mapped[float] = mapped_column(Float, default=0)
     importance: Mapped[str] = mapped_column(String(20), default="보통")
     impact_on_company: Mapped[str] = mapped_column(Text, default="")
@@ -283,7 +284,7 @@ class CompanyNewsScore(Base):
 class CollectorState(Base):
     """수집기별 스케줄·상태 — 마지막 성공 시각으로 최신성 판단."""
 
-    __tablename__ = "collector_states"
+    __tablename__ = TBL + "collector_states"
 
     name: Mapped[str] = mapped_column(String(50), primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -298,7 +299,7 @@ class CollectorState(Base):
 class CollectionRun(Base):
     """수집 실행 이력 — 실패 시 마지막 정상 데이터는 그대로 유지됨."""
 
-    __tablename__ = "collection_runs"
+    __tablename__ = TBL + "collection_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     collector: Mapped[str] = mapped_column(String(50), index=True)
@@ -314,10 +315,10 @@ class CollectionRun(Base):
 class LlmCall(Base):
     """LLM 호출 이력 — 비용·사용량 추적 (토큰 단위, 금액은 확정값 아님)."""
 
-    __tablename__ = "llm_calls"
+    __tablename__ = TBL + "llm_calls"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True, nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True, nullable=True)
     purpose: Mapped[str] = mapped_column(String(50), default="analysis")
     model: Mapped[str] = mapped_column(String(100), default="")
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
@@ -331,10 +332,10 @@ class LlmCall(Base):
 class AnalysisJob(Base):
     """분석 작업 이력 — 자동 분석 트리거의 중복 방지와 상태 추적."""
 
-    __tablename__ = "analysis_jobs"
+    __tablename__ = TBL + "analysis_jobs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     trigger: Mapped[str] = mapped_column(String(50), default="manual")
     dedup_key: Mapped[str] = mapped_column(String(128), index=True)  # 트리거+데이터 서명
     status: Mapped[str] = mapped_column(String(20), default="done")  # done/failed/skipped
@@ -345,10 +346,10 @@ class AnalysisJob(Base):
 
 
 class AnalysisResult(Base):
-    __tablename__ = "analysis_results"
+    __tablename__ = TBL + "analysis_results"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     analysis_type: Mapped[str] = mapped_column(String(20))  # growth / direction / risk
     title: Mapped[str] = mapped_column(String(300))
     summary: Mapped[str] = mapped_column(Text, default="")
@@ -367,12 +368,12 @@ class AnalysisResult(Base):
 
 
 class SimulationRun(Base):
-    __tablename__ = "simulation_runs"
+    __tablename__ = TBL + "simulation_runs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    analysis_result_id: Mapped[int | None] = mapped_column(ForeignKey("analysis_results.id"), nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"))
+    analysis_result_id: Mapped[int | None] = mapped_column(ForeignKey(TBL + "analysis_results.id"), nullable=True)
     strategy_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     kind: Mapped[str] = mapped_column(String(20))
     inputs: Mapped[dict] = mapped_column(JSON)
@@ -381,49 +382,51 @@ class SimulationRun(Base):
 
 
 class StrategyQuestionSet(Base):
-    __tablename__ = "strategy_question_sets"
-    analysis_result_id: Mapped[int] = mapped_column(ForeignKey("analysis_results.id"), primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    __tablename__ = TBL + "strategy_question_sets"
+    analysis_result_id: Mapped[int] = mapped_column(ForeignKey(TBL + "analysis_results.id"), primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     questions: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class StrategyMeeting(Base):
-    __tablename__ = "strategy_meetings"
+    __tablename__ = TBL + "strategy_meetings"
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    analysis_result_id: Mapped[int] = mapped_column(ForeignKey("analysis_results.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    analysis_result_id: Mapped[int] = mapped_column(ForeignKey(TBL + "analysis_results.id"))
     strategy_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     busy: Mapped[bool] = mapped_column(Boolean, default=False)
+    # AI 안건 초안(draft + links) — 다른 PC·브라우저에서도 후속 조치 후보를 불러오기 위해 DB에 보관한다.
+    agenda_draft: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class MeetingSimulation(Base):
-    __tablename__ = "meeting_simulations"
+    __tablename__ = TBL + "meeting_simulations"
 
-    meeting_id: Mapped[int] = mapped_column(ForeignKey("strategy_meetings.id"), primary_key=True)
-    simulation_id: Mapped[int] = mapped_column(ForeignKey("simulation_runs.id"), primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(ForeignKey(TBL + "strategy_meetings.id"), primary_key=True)
+    simulation_id: Mapped[int] = mapped_column(ForeignKey(TBL + "simulation_runs.id"), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class StrategyMessage(Base):
-    __tablename__ = "strategy_messages"
+    __tablename__ = TBL + "strategy_messages"
     id: Mapped[int] = mapped_column(primary_key=True)
-    meeting_id: Mapped[int] = mapped_column(ForeignKey("strategy_meetings.id"), index=True)
+    meeting_id: Mapped[int] = mapped_column(ForeignKey(TBL + "strategy_meetings.id"), index=True)
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="complete")
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey(TBL + "users.id"), nullable=True)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class RiskAlert(Base):
-    __tablename__ = "risk_alerts"
+    __tablename__ = TBL + "risk_alerts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     severity: Mapped[str] = mapped_column(String(10))  # 정상/관심/주의/위험/심각
     category: Mapped[str] = mapped_column(String(50), default="")
     title: Mapped[str] = mapped_column(String(300))
@@ -435,14 +438,14 @@ class RiskAlert(Base):
 
 
 class Decision(Base):
-    __tablename__ = "decisions"
+    __tablename__ = TBL + "decisions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    analysis_result_id: Mapped[int] = mapped_column(ForeignKey("analysis_results.id"), nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    analysis_result_id: Mapped[int] = mapped_column(ForeignKey(TBL + "analysis_results.id"), nullable=True)
     strategy_id: Mapped[str | None] = mapped_column(String(100))
-    meeting_id: Mapped[int | None] = mapped_column(ForeignKey("strategy_meetings.id", name="fk_decision_meeting"))
-    simulation_id: Mapped[int | None] = mapped_column(ForeignKey("simulation_runs.id", name="fk_decision_simulation"))
+    meeting_id: Mapped[int | None] = mapped_column(ForeignKey(TBL + "strategy_meetings.id", name="fk_decision_meeting"))
+    simulation_id: Mapped[int | None] = mapped_column(ForeignKey(TBL + "simulation_runs.id", name="fk_decision_simulation"))
     title: Mapped[str] = mapped_column(String(300), default="", server_default="")
     execution_plan: Mapped[str | None] = mapped_column(Text)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -459,11 +462,11 @@ class Decision(Base):
 
 
 class FollowUp(Base):
-    __tablename__ = "follow_ups"
+    __tablename__ = TBL + "follow_ups"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id"), nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey(TBL + "decisions.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str | None] = mapped_column(Text)
     result: Mapped[str | None] = mapped_column(Text)
@@ -480,11 +483,11 @@ class FollowUp(Base):
 
 
 class Notification(Base):
-    __tablename__ = "notifications"
+    __tablename__ = TBL + "notifications"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(TBL + "users.id"), nullable=True)
     ntype: Mapped[str] = mapped_column(String(50), default="risk")  # risk/news/kpi/analysis/report/weekly
     title: Mapped[str] = mapped_column(String(300))
     message: Mapped[str] = mapped_column(Text, default="")
@@ -493,10 +496,10 @@ class Notification(Base):
 
 
 class NotificationSetting(Base):
-    __tablename__ = "notification_settings"
+    __tablename__ = TBL + "notification_settings"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), unique=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), unique=True)
     risk_alert: Mapped[bool] = mapped_column(Boolean, default=True)
     important_news: Mapped[bool] = mapped_column(Boolean, default=True)
     kpi_change: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -510,13 +513,13 @@ class NotificationSetting(Base):
 
 class NotificationDelivery(Base):
     """알림 실발송 큐 — 인앱 Notification과 별도로 외부 채널 발송 상태를 관리."""
-    __tablename__ = "notification_deliveries"
+    __tablename__ = TBL + "notification_deliveries"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 기업 미소속 사용자의 트랜잭셔널 발송(초대·비번 재설정)은 company 없이 기록된다
     company_id: Mapped[int | None] = mapped_column(
-        ForeignKey("companies.id"), index=True, nullable=True)
-    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id"), nullable=True, index=True)
+        ForeignKey(TBL + "companies.id"), index=True, nullable=True)
+    notification_id: Mapped[int] = mapped_column(ForeignKey(TBL + "notifications.id"), nullable=True, index=True)
     channel: Mapped[str] = mapped_column(String(20))           # email / kakao
     address: Mapped[str] = mapped_column(String(200))          # 이메일 주소 또는 전화번호
     title: Mapped[str] = mapped_column(String(300))
@@ -531,10 +534,10 @@ class NotificationDelivery(Base):
 
 
 class UploadRecord(Base):
-    __tablename__ = "upload_records"
+    __tablename__ = TBL + "upload_records"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     filename: Mapped[str] = mapped_column(String(300))
     file_type: Mapped[str] = mapped_column(String(20))
     data_kind: Mapped[str] = mapped_column(String(50), default="financial_monthly")  # financial_monthly/product_monthly/customer_monthly/material_purchase
@@ -551,11 +554,11 @@ class UploadRecord(Base):
 
 
 class InternalDataChange(Base):
-    __tablename__ = "internal_data_changes"
+    __tablename__ = TBL + "internal_data_changes"
     __table_args__ = (Index("ix_internal_data_changes_company_month_id", "company_id", "month", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"))
     month: Mapped[str] = mapped_column(String(7))
     data_kind: Mapped[str] = mapped_column(String(50))
     name: Mapped[str] = mapped_column(String(200), default="")
@@ -563,16 +566,16 @@ class InternalDataChange(Base):
     method: Mapped[str] = mapped_column(String(20))
     fields: Mapped[dict] = mapped_column(JSON)
     changed_by: Mapped[str] = mapped_column(String(100))
-    upload_id: Mapped[int | None] = mapped_column(ForeignKey("upload_records.id"), nullable=True)
+    upload_id: Mapped[int | None] = mapped_column(ForeignKey(TBL + "upload_records.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class FXSettlement(Base):
-    __tablename__ = "fx_settlements"
+    __tablename__ = TBL + "fx_settlements"
     __table_args__ = (Index("ix_fx_settlements_company_due", "company_id", "due_on"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"))
     counterparty: Mapped[str] = mapped_column(String(200))
     direction: Mapped[str] = mapped_column(String(10))
     currency: Mapped[str] = mapped_column(String(3))
@@ -582,11 +585,11 @@ class FXSettlement(Base):
 
 
 class LoanBalance(Base):
-    __tablename__ = "loan_balances"
+    __tablename__ = TBL + "loan_balances"
     __table_args__ = (UniqueConstraint("company_id", "loan_ref", "as_of", name="uq_loan_balance_reference_date"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"))
     loan_ref: Mapped[str] = mapped_column(String(60))
     lender: Mapped[str] = mapped_column(String(200))
     currency: Mapped[str] = mapped_column(String(3))
@@ -598,11 +601,11 @@ class LoanBalance(Base):
 
 
 class MonthlyClose(Base):
-    __tablename__ = "monthly_closes"
+    __tablename__ = TBL + "monthly_closes"
     __table_args__ = (Index("ix_monthly_closes_company_month", "company_id", "month", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"))
     month: Mapped[str] = mapped_column(String(7))
     revision: Mapped[str] = mapped_column(String(64))
     checklist: Mapped[dict] = mapped_column(JSON)
@@ -613,10 +616,10 @@ class MonthlyClose(Base):
 
 
 class Report(Base):
-    __tablename__ = "reports"
+    __tablename__ = TBL + "reports"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     period: Mapped[str] = mapped_column(String(20))  # e.g. 2025-10
     title: Mapped[str] = mapped_column(String(300))
     content: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -626,12 +629,12 @@ class Report(Base):
 
 
 class AuditLog(Base):
-    __tablename__ = "audit_logs"
+    __tablename__ = TBL + "audit_logs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 기업 미등록 상태의 이벤트(회원가입·로그인 등)는 company 없이 기록된다
     company_id: Mapped[int | None] = mapped_column(
-        ForeignKey("companies.id"), index=True, nullable=True)
+        ForeignKey(TBL + "companies.id"), index=True, nullable=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=True)
     user_name: Mapped[str] = mapped_column(String(100), default="(시스템)")
     user_role: Mapped[str] = mapped_column(String(20), default="")
@@ -645,10 +648,10 @@ class AuditLog(Base):
 class DemoEvent(Base):
     """데모용 시장 이벤트 (실제 금융 데이터가 아닌 테스트 이벤트)"""
 
-    __tablename__ = "demo_events"
+    __tablename__ = TBL + "demo_events"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey(TBL + "companies.id"), index=True)
     event_key: Mapped[str] = mapped_column(String(50))
     description: Mapped[str] = mapped_column(String(300), default="")
     payload: Mapped[dict] = mapped_column(JSON, default=dict)

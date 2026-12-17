@@ -7,7 +7,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from ..config import FINANCE_API_BASE_URL
+from ..config import FINANCE_API_BASE_URL, FINANCE_API_TIMEOUT_SEC
 from ..deps import get_current_user
 from ..models import User
 
@@ -39,7 +39,7 @@ def _proxy(path: str, request: Request):
     try:
         response = httpx.get(
             f"{FINANCE_API_BASE_URL}/api/finance/official-events/{path}",
-            params=params, timeout=20,
+            params=params, timeout=FINANCE_API_TIMEOUT_SEC,
         )
         try:
             payload = response.json()

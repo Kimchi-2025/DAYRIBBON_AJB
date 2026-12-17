@@ -15,10 +15,12 @@ TYPE_LABEL = {"growth": "미래 성장 가능성", "direction": "사업 방향�
 
 
 def a_dict(a: AnalysisResult) -> dict:
+    # DB 내부 사본 키("_" 접두)는 API 응답에서 제외 — 파일 스냅샷 유실 대비용이며 크다.
+    details = {k: v for k, v in (a.details or {}).items() if not k.startswith("_")}
     return {
         "id": a.id, "analysis_type": a.analysis_type,
         "analysis_type_label": TYPE_LABEL.get(a.analysis_type, a.analysis_type),
-        "title": a.title, "summary": a.summary, "details": a.details,
+        "title": a.title, "summary": a.summary, "details": details,
         "data_sources": a.data_sources, "basis_date": a.basis_date,
         "impact": a.impact, "uncertainty": a.uncertainty, "suggestions": a.suggestions,
         "engine": a.engine,

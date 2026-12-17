@@ -11,5 +11,7 @@ RUN npm run build
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# 시작 시 envsubst가 렌더링한다 — Cloud Run은 PORT/BACKEND_URL/NGINX_RESOLVER 주입.
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+ENV PORT=80 BACKEND_URL=http://backend:8000 NGINX_RESOLVER=127.0.0.11
 EXPOSE 80

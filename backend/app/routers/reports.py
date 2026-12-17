@@ -214,7 +214,17 @@ def get_pdf(report_id: int, user: User = Depends(get_current_user),
     if not r or r.company_id != user.company_id:
         raise HTTPException(404, "보고서를 찾을 수 없습니다.")
     if not r.pdf_path or not os.path.exists(r.pdf_path):
-        raise HTTPException(404, "PDF 파일이 없습니다. 보고서를 다시 생성해 주세요.")
+        # 배포 환경의 임시 파일시스템에서 PDF가 유실된 경우 저장된 content로
+        # 재생성한다 — AI 재호출 없이 당시 보고서 내용 그대로 출력한다.
+        if r.content:
+            try:
+                from ..services.report_service import render_pdf
+                r.pdf_path = render_pdf(r.content, r.id)
+                db.commit()
+            except Exception:
+                db.rollback()
+        if not r.pdf_path or not os.path.exists(r.pdf_path):
+            raise HTTPException(404, "PDF 파일이 없습니다. 보고서를 다시 생성해 주세요.")
     audit(db, user, "REPORT_VIEW", "report", r.id)
     db.commit()
     return FileResponse(r.pdf_path, media_type="application/pdf",
