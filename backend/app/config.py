@@ -75,6 +75,9 @@ ERP_API_COMPANY_ID = os.getenv("ERP_API_COMPANY_ID", "")
 ERP_API_TIMEOUT_SEC = float(os.getenv("ERP_API_TIMEOUT_SEC", "10"))
 ERP_API_SNAPSHOT_REFRESH_SEC = int(os.getenv("ERP_API_SNAPSHOT_REFRESH_SEC", "300"))
 ERP_API_FALLBACK_DEMO = os.getenv("ERP_API_FALLBACK_DEMO", "0") == "1"
+# 기업별 ERP 인증 토큰 암호화 키(Fernet). DB와 분리 보관 — 미설정 시 기업별 연결 저장 차단.
+# 생성: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+ERP_TOKEN_ENCRYPTION_KEY = os.getenv("ERP_TOKEN_ENCRYPTION_KEY", "")
 
 # --- LLM 분석 모듈 (미연결 시 규칙 기반 엔진으로 폴백) ---
 # 지원: 호환 OpenAI API 엔드포인트 (예: Ollama, OpenRouter, vLLM)

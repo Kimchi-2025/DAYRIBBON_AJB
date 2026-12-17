@@ -30,8 +30,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -41,7 +41,7 @@ jobs:
       - name: pytest
         run: python -m pytest tests -q
         working-directory: backend
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "20"
           cache: npm
@@ -57,7 +57,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: SSH 키 설정
         env:
@@ -81,11 +81,11 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes $EC2_USER@$EC2_HOST '
             set -e
             cd /opt/dayribbon/backend
-            .venv/bin/pip install -q -r requirements.txt
+            .venv/bin/python -m pip install -q -r requirements.txt
             .venv/bin/python -m alembic upgrade head
           '
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "20"
           cache: npm

@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from .. import config
 from ..models import Company, CompanyAnalysisSettings, Membership, User
+from .erp_analysis_contract import ANALYSIS_REQUIRED_DATASETS, dataset_statuses, evaluate_all
 
 
 class ERPProviderError(Exception):
@@ -20,7 +21,8 @@ class ExternalERPProvider:
     MAX_PAGE_SIZE = 100
     MAX_PAGES = 100
 
-    def __init__(self, *, base_url=None, token=None, company_id_map=None, timeout=None):
+    def __init__(self, *, base_url=None, token=None, company_id_map=None, timeout=None, secure_transport=False):
+        self.secure_transport = secure_transport
         self.base_url = (base_url if base_url is not None else config.ERP_API_BASE_URL).rstrip("/")
         self.token = token if token is not None else config.ERP_API_TOKEN
         raw_map = company_id_map if company_id_map is not None else config.ERP_COMPANY_ID_MAP
@@ -81,15 +83,38 @@ class ExternalERPProvider:
         return self.external_company_id
 
     def _get(self, path, params):
-        try:
-            response = httpx.get(
-                f"{self.base_url}/{path.lstrip('/')}", params=params,
-                headers={"Authorization": f"Bearer {self.token}"}, timeout=self.timeout,
-            )
-        except httpx.TimeoutException as exc:
-            raise ERPProviderError("timeout", "External ERP request timed out") from exc
-        except httpx.RequestError as exc:
-            raise ERPProviderError("unavailable", "External ERP is unreachable") from exc
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        if self.secure_transport:
+            # 기업 관리자가 입력한 주소는 사용자 입력이므로 저장·요청 양쪽 검증 +
+            # DNS pinning·리다이렉트 금지·응답 크기 상한을 실제 요청에 강제한다.
+            from .erp_connection_security import ERPConnectionSecurityError, secure_erp_get
+            import json as _json
+            try:
+                status, body = secure_erp_get(url, params=params, token=self.token,
+                                              timeout=self.timeout)
+            except ERPConnectionSecurityError as exc:
+                raise ERPProviderError("forbidden", f"ERP 연결 보안 검증 실패: {exc}") from exc
+            payload_text = body.decode("utf-8", "replace")
+
+            class _Response:
+                def __init__(self, code, text):
+                    self.status_code = code
+                    self._text = text
+
+                def json(self):
+                    return _json.loads(self._text)
+
+            response = _Response(status, payload_text)
+        else:
+            try:
+                response = httpx.get(
+                    url, params=params,
+                    headers={"Authorization": f"Bearer {self.token}"}, timeout=self.timeout,
+                )
+            except httpx.TimeoutException as exc:
+                raise ERPProviderError("timeout", "External ERP request timed out") from exc
+            except httpx.RequestError as exc:
+                raise ERPProviderError("unavailable", "External ERP is unreachable") from exc
         if response.status_code == 401:
             raise ERPProviderError("unauthorized", "External ERP authentication failed")
         if response.status_code == 403:
@@ -166,9 +191,18 @@ class ExternalERPProvider:
         return info.get("status", "unavailable") if isinstance(info, dict) else "unavailable"
 
     def supports_analysis(self, analysis):
-        # Current calculations combine datasets whose external coverage is partial;
-        # only area-level facts are exposed until each calculation has a complete contract.
-        return False
+        # 분석별 필수 데이터셋은 erp_analysis_contract의 지표별 계약을 따른다.
+        # 모두 'available' 상태일 때만 해당 계산을 활성화한다 — 'partial' 데이터셋은
+        # 의미 근사 매핑(예: payables 상한 추정)이라 완전한 계약이 갖춰진 데이터셋만 사용한다.
+        required = ANALYSIS_REQUIRED_DATASETS.get(analysis)
+        if not required:
+            return False
+        return all(self.dataset_status(dataset_id) == "available" for dataset_id in required)
+
+    def indicator_support(self, sample_rows=None):
+        """지표별 지원 상태 — capabilities 상태 + 실제 행의 필수 필드 검증."""
+        datasets = (self.capabilities_payload or {}).get("datasets") or {}
+        return evaluate_all(dataset_statuses(datasets), sample_rows)
 
     @property
     def metadata(self):

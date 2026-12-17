@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { api, fmtWon } from '../api'
 import { useAuth } from '../auth'
 import { Badge, Card, ErrorBox, Loading, SectionTitle } from '../components/ui'
+import ErpConnectionPanel from '../components/ErpConnectionPanel'
 
 const FIELDS = [
   ['name', '기업명'], ['business_number', '사업자등록번호 (수정 시 재검증)'], ['representative_name', '대표자명'], ['opening_date', '개업일자 (yyyymmdd)'], ['corporate_number', '법인등록번호'],
@@ -152,7 +153,7 @@ export default function Settings() {
       {msg && <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg px-4 py-2 text-sm">{msg}</div>}
 
       <div className="flex gap-2">
-        {[['company', '기업 정보'], ['users', '사용자 · 권한'], ['notify', '알림 설정'], ['collect', '데이터 수집']].map(([k, l]) => (
+        {[['company', '기업 정보'], ['users', '사용자 · 권한'], ['notify', '알림 설정'], ['collect', '데이터 수집'], ...(isAdmin ? [['erp', 'ERP 연동']] : [])].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-4 py-2 rounded-lg text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>
             {l}
@@ -368,6 +369,10 @@ export default function Settings() {
             </Card>
           )}
         </div>
+      )}
+
+      {tab === 'erp' && isAdmin && (
+        <ErpConnectionPanel isAdmin={isAdmin} />
       )}
 
       {tab === 'collect' && collect && (

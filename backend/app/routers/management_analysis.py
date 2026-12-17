@@ -123,6 +123,7 @@ def get_ai_analysis(as_of: date | None = None, analysis_result_id: int | None = 
         out["data_limitations"] = list(snapshot.get("limitations") or [])
         out["snapshot_as_of"] = snapshot.get("as_of")
         out["erp_source"] = out.get("erp_source") or snapshot.get("erp_source")
+        out["erp_indicator_support"] = snapshot.get("erp_indicator_support")
         # 그래프 기준선(목표·위험 임계값)도 분석 당시 설정값을 사용한다 — 최신 설정으로 대체하지 않음.
         out["goals"] = snapshot.get("goals")
         out["risk_thresholds"] = snapshot.get("risk_thresholds")

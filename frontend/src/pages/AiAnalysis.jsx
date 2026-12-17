@@ -285,6 +285,42 @@ export default function AiAnalysis() {
           {!hasSnapshot && <span className="ana-meta__tag" style={{ background: '#FFFBEB', color: '#92400E' }}>당시 Context 스냅샷 미저장 — 그래프 미표시</span>}
         </div>
 
+        {result?.erp_indicator_support && typeof result.erp_indicator_support === 'object' && (
+          <div className="ana-panel" style={{ padding: '10px 14px' }}>
+            <div className="text-xs font-semibold text-slate-500 mb-2">외부 ERP 데이터 — 지표별 분석 지원 상태</div>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(result.erp_indicator_support).map(([key, info]) => {
+                if (!info || typeof info !== 'object') return null
+                const ok = info.status === 'available'
+                const label = info.label || key
+                const cls = ok
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-50 text-slate-500 border-slate-200'
+                const status = ok ? '분석 가능' : '미확보'
+                const reason = ok ? '' : ((info.blocking || []).map(b => b.reason).filter(Boolean).join(' · ') || info.reason || '')
+                return (
+                  <span key={key} title={reason || `${label} — ${status}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${cls}`}>
+                    {label} · {status}
+                  </span>
+                )
+              })}
+            </div>
+            {Object.values(result.erp_indicator_support).some(i => i && i.status !== 'available') && (
+              <details className="mt-2 text-xs text-slate-500">
+                <summary className="cursor-pointer">미확보 지표 사유 보기</summary>
+                <ul className="mt-1 space-y-0.5 pl-3 list-disc">
+                  {Object.entries(result.erp_indicator_support)
+                    .filter(([, i]) => i && i.status !== 'available')
+                    .map(([key, i]) => (
+                      <li key={key}><b>{i.label || key}</b>: {(i.blocking || []).map(b => b.reason).filter(Boolean).join(' · ') || i.reason || '필수 데이터 미확보'}</li>
+                    ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+
         <section className="ana-panel ana-hero" aria-label="경영진 핵심 요약">
           <div className="ana-hero__main"><div className="ana-hero__eyebrow">경영진 핵심 요약 · {financialPeriodLabel(result.financial_period) || ''} 확정 실적 · {result.as_of} 기준 전망</div><p className="ana-hero__text">{a.executive_summary?.current_situation}</p></div>
           <div className="ana-hero__side"><h3>CEO 검토 및 의사결정 필요 사항</h3><ol className="ana-decisions">{asItems(a.executive_summary?.decisions_for_ceo).map((x, i) => <li key={i}><span>{i + 1}</span><div>{text(x)}</div></li>)}</ol></div>
