@@ -1,0 +1,121 @@
+# dayribbon EC2 자동 배포 — main push 시 테스트 통과 후 EC2에 반영
+# Render(Blueprint 자동 배포)와 달리 EC2는 이 워크플로우가 배포를 담당한다.
+#
+# 필요한 GitHub Secret:
+#   EC2_SSH_KEY — EC2 접속용 개인키(dayribbon.pem) 전체 내용
+#
+# 동작 순서:
+#   1. 백엔드 pytest + 프론트엔드 빌드 검증 (실패 시 배포 중단)
+#   2. backend를 rsync로 동기화 (.env·.venv는 서버 것을 보존)
+#   3. 서버에서 pip 설치·alembic 마이그레이션(변경 없으면 자동 no-op)
+#   4. 프론트엔드 빌드 후 dist 동기화
+#   5. dayribbon.service 재시작 후 헬스체크
+
+name: Deploy EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+env:
+  EC2_HOST: dayribbon.duckdns.org
+  EC2_USER: ubuntu
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: 백엔드 의존성 설치
+        run: pip install -r backend/requirements.txt
+      - name: pytest
+        run: python -m pytest tests -q
+        working-directory: backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 프론트엔드 의존성 설치
+        run: npm ci
+        working-directory: frontend
+      - name: 프론트엔드 빌드 검증
+        run: npm run build
+        working-directory: frontend
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH 키 설정
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # 서버 호스트 키 고정 — 중간자 공격 방지
+          echo "$EC2_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGXA9sJ3cFK5//2OkY0beweOBAx/7sPWOwVsZZ19lPxZ" > ~/.ssh/known_hosts
+
+      - name: 백엔드 동기화 (.env·.venv 보존)
+        run: |
+          rsync -az --delete \
+            --exclude=.env --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude='*.pyc' \
+            -e "ssh -i ~/.ssh/deploy_key -o BatchMode=yes" \
+            backend/ $EC2_USER@$EC2_HOST:/opt/dayribbon/backend/
+
+      - name: 서버 의존성·마이그레이션 적용
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes $EC2_USER@$EC2_HOST '
+            set -e
+            cd /opt/dayribbon/backend
+            .venv/bin/pip install -q -r requirements.txt
+            .venv/bin/python -m alembic upgrade head
+          '
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 프론트엔드 빌드
+        run: npm ci && npm run build
+        working-directory: frontend
+
+      - name: 프론트엔드 배치
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o BatchMode=yes" \
+            frontend/dist/ $EC2_USER@$EC2_HOST:/opt/dayribbon/dist/
+
+      - name: 서비스 재시작
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes $EC2_USER@$EC2_HOST '
+            sudo systemctl restart dayribbon.service
+            sleep 4
+            systemctl is-active dayribbon.service
+          '
+
+      - name: 배포 검증
+        run: |
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "https://$EC2_HOST/api/health" || true)
+            echo "health check $i: $code"
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 5
+          done
+          [ "$ok" = "1" ] || { echo "배포 후 헬스체크 실패"; exit 1; }
+          echo "EC2 배포 완료: https://$EC2_HOST"

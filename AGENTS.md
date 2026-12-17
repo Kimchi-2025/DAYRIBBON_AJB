@@ -102,3 +102,11 @@ cd frontend && npx vite build
 13. 개발 중단 또는 세션 종료 시 실제 완료한 범위까지 진행일지에 기록한다.
 14. 제출용 문서를 변경하기 전에 기존 작성본을 보호할 수 있는 방법(백업 또는 생성 스크립트 유지)을 적용한다.
 15. 사용자 제출 전에는 오탈자, 수치, 날짜, 표 구조, 완료/예정 구분을 최종 검증한다.
+
+## EC2 배포 정보 (dayribbon.duckdns.org)
+
+- SSH 접속: `ssh -i C:/Users/pc06-00/Downloads/dayribbon.pem ubuntu@dayribbon.duckdns.org`
+  (다른 pem 키들은 이 서버와 무관 — onfit-key·zibai-ec2-key는 다른 프로젝트용)
+- 배치 구조: `/opt/dayribbon/backend`(uvicorn, systemd `dayribbon.service`) + `/opt/dayribbon/dist`(nginx 정적 서빙, `/api` 프록시)
+- 수동 배포 절차: backend를 tar→scp→서버 rsync(`.env`·`.venv` 제외), frontend는 `C:\dayribbon-build`에서 `npx vite build` 후 dist를 같은 방식으로 rsync, `sudo systemctl restart dayribbon.service`로 재시작
+- 자동 배포 없음 — main 변경 시 수동 반영 필요. DB 마이그레이션은 서버에서 `alembic upgrade head`로 확인
