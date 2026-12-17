@@ -496,6 +496,10 @@ def build_ai_analysis_context(company_context, summary, finance_available=True,
         # 채택 사실·실행 상태를 임의로 바꾸지 않는다. 분석 생성 시점 스냅샷.
         "management_decisions": management_decisions,
         "erp_source": deepcopy(erp_source),
+        # 지표별 ERP 분석 지원 상태 — 실제 수신 데이터의 필수 필드 검증 결과.
+        # AI는 supported=True인 지표의 실제 집계 수치만 인용할 수 있고,
+        # supported=False인 지표는 수치를 추정·생성하지 말고 미확보 사유를 안내해야 한다.
+        "erp_indicator_support": deepcopy((summary.get("erp_integration") or {}).get("indicator_support")),
         "known_unintegrated_sources": source_status,
         "limitations": summary.get("limitations", []),
     }

@@ -83,7 +83,10 @@ def sales_report(orders, lines, deliveries, as_of):
     monthly, planned, due, customers = defaultdict(Decimal), defaultdict(Decimal), defaultdict(Decimal), defaultdict(Decimal)
     customer_names = {o.get("customer_id"): o.get("customer_name") for o in indexed.values()}
     for order in indexed.values():
-        currency, amount = order.get("currency"), order.get("total_amount")
+        # 공급가액 우선 — total_amount는 부가세 포함(ERP 계약 부록 A)인데 라인 기준 금액은
+        # 공급가이므로 혼합 시 매출이 부가세만큼 부풀려진다. supply_amount가 없는 ERP만 total_amount 사용.
+        currency = order.get("currency")
+        amount = order.get("supply_amount") if order.get("supply_amount") is not None else order.get("total_amount")
         if not currency or amount is None:
             continue
         value = Decimal(str(amount))

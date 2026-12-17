@@ -10,6 +10,11 @@ from app.services.erp_demo_provider import VersionedDemoERPProvider
 def test_versioned_demo_package_provenance_and_filters(client, db, owner_headers, monkeypatch):
     provider = VersionedDemoERPProvider()
     user = db.query(User).filter_by(email="owner@dayribbon.demo").one()
+    # 실행 순서 무관 격리 — 다른 테스트 파일이 남긴 data_preferences를 초기화하고 시작한다.
+    prior = db.get(CompanyAnalysisSettings, 1)
+    if prior:
+        prior.data_preferences = {}
+        db.commit()
     with pytest.raises(HTTPException):
         provider.fetch("orders", db, user)
     settings = db.get(CompanyAnalysisSettings, 1) or CompanyAnalysisSettings(company_id=1)

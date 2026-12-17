@@ -1620,3 +1620,227 @@
 - §7 복귀 버튼 정리(`Simulation.jsx`): 상단 중복 링크 제거. A 실행 전 — 상단에 [회의실로 돌아가기] 버튼. B 실행·저장 완료 미첨부 — 결과 하단 [결과 첨부 · 회의실로 돌아가기](주요)+[첨부 없이 돌아가기]. C 첨부됨·첨부 불가 — 상태 문구+[회의실로 돌아가기] 하나. 회의 복원·중복 첨부 방지 유지, 회의 진입 시 직접 등록 금지 유지.
 - 검증: 관련 pytest 11건 통과(`--basetemp` 지정 — `test_simulation_scenarios.test_attach_simulations_to_existing_meeting_and_include_in_context`에 meeting_id 단독 baseline 조회 시 회의 저장 참조로 해석·명시 불일치(다른 전략/존재하지 않는 분석)는 409 유지 검증 추가), `npx vite build` 통과(6.44s). 브라우저 확인: 회의 #10 헤더 상태 A~F·mock 초안 복원, 안건 열림 시 문서 전체가 채팅 영역 채움+본문 스크롤+하단 버튼 고정(Edge headless 1440·1920 실측 스크린샷), 편집 토글·등록 버튼→`/app/decisions?meeting_id=10&analysis_result_id=66&strategy_id=S01&simulation_id=11` 프리필 정상. `/app/simulation?simulation_id=11&meeting_id=10` — 불일치 경고 제거, 저장 조건 읽기 전용 표시, '-0.72억원 → 10.28억원 · 개선 11억원' 동일 단위, '현재 회의에 첨부된 시뮬레이션입니다'+복귀 버튼 1개. 미첨부 저장 #10 진입 시 '첨부할 수 없습니다'+복귀 버튼(실제 불일치 검증 유지).
 - 미검증·보류: 실제 LLM 안건 생성의 새 프롬프트 품질(실제 호출 필요), B 상태(실행·저장 완료 미첨부) 실제 버튼 클릭 흐름(회의 #10 조건에 맞는 신규 저장 run 필요 — 현재 #10 조건 유일 저장 run #11은 첨부됨). Devin 미리보기는 모바일 폭이라 데스크톱 레이아웃은 Edge headless 스크린샷으로 대체 검증. commit/push 없음, `final_AJB` 유지.
+
+## 2026-12-17 — 실제 ERP 분석 데이터 반영 추적 및 유동성 계약 활성화 (AI·BI 검증)
+
+- 목표: ExternalERPProvider 데이터 수신 성공에도 ai-analysis에 ERP 수치가 반영되지 않던 현상의 원인 추적·최소 수정·Gemini/BI 실측 검증. ERP 프로젝트 미수정, commit/push 없음.
+- 원인 추적(코드+실측): ① `ExternalERPProvider.supports_analysis()`가 무조건 False 반환 — `_build_core`의 모든 계산 블록(현금흐름·매출·유동성·구매·재고)이 건너뛰어짐. ② fetch가 partial 데이터셋 행을 필터링해 orders 19건조차 grouped에 들어가지 않음. ③ `selected_source=="demo"` 게이트가 external의 원시 행조차 0으로 처리. 결과적으로 erp_source 메타데이터는 "available"이나 summary 섹션은 빈 껍데기 → context 증거 없음 → Gemini 입력 126KB에 ERP 수치 0건(실측: 미수금 언급 0). 참고: `erp_source: null` 관측은 통합 이전 레코드 또는 POST 응답 스키마(erp_source 미포함)에서 비롯 — GET 레코드에는 erp_source 객체 존재 확인.
+- coverage 실측(기업 180005): receivables·products·customers·suppliers·inventory_movements만 available, orders/order_lines/deliveries/payables/cash_flow_events는 partial(의미 근사 매핑 — note에 명시: payables 상한 추정, 라인별 출고 추적 없음 등), cash_accounts·loan 등 다수 unsupported.
+- 수정(`backend/app/services/external_erp_provider.py` 1개 파일): `supports_analysis`를 coverage 인식으로 구현 — `ANALYSIS_REQUIRED_DATASETS` 매핑 추가, 필수 데이터셋이 모두 available일 때만 True. 현재 coverage에서는 완전한 계약이 있는 receivables 기반 채권 유동성 분석만 활성화됨. partial 근사 데이터로 계산해 오인을 유발하는 경로는 계속 차단(정직한 partial/unavailable 상태 표시 유지). 수치 하드코딩·응답 꾸미기 없음 — 실제 fetch→liquidity_analysis 계산 경로.
+- 검증: ① 회귀 테스트 추가(`test_external_provider_supports_analysis_only_with_complete_datasets` — coverage별 활성/비활성 6케이스) 포함 관련 pytest 12/12 통과. ② summary end-to-end: liquidity.status=partial, 미수금 13건·totals 84,832,000원 KRW confirmed — ERP 원본과 정확히 일치, payables/loans는 unavailable로 정직 표시. ③ Gemini 실제 호출 2회(최소화 — 수정 전 대조 1회+수정 후 검증 1회, gpt-6.2-sol, 입력 129,649바이트로 증가): 수정 후 분석에 "확정채권 잔액 8,483만 2천원(=84,832,000원), 거래처 90017 집중도 67.62%, 회수 계획 미확인" 등 실제 ERP 수치·집중도 기반 위험 분석 포함, 회수 일정 미확인 등 데이터 한계도 정직 명시. ④ 실제 브라우저(vite dev+로컬 백엔드): AI 종합 경영 분석 화면(ANALYSIS-20261217-V03)에 8,483·90017·67.62·채권·유동성 표시 확인.
+- 미해결·남은 작업: orders/payables/cash_flow 등 partial 계약의 완전한 매핑 구현(대규모 — ERP 팀과 스키마 협의 필요), production 외부 ERP 활성화·토큰 매핑·SSRF 보완(계획된 후속 단계), detected_risks는 external에서 unavailable 설계 유지, 대시보드 데이터 상태 배지의 ERP 표시 로직은 별도 확인 필요. 운영 DB에는 정상 앱 사용 범위의 분석 레코드 2건만 생성됨(마이그레이션 없음). commit/push·재배포 없음.
+
+## 2026-12-17 (2차) — 외부 ERP 분석 구조 개선: 지표별 계약·지원 상태 노출 (병렬 개선 1차)
+
+- 목표: ERP 측 API 보완을 기다리지 않고 dayribbon 독립 개선 — 지표별 분석 가능 판단 구조·BI 안내 기반·ERP 요구사항 문서화. commit/push 없음.
+- 신규 `backend/app/services/erp_analysis_contract.py`: 11개 지표(매출·수주 잔량·매입·미수금·미지급금·재고·거래처·상품·공급처·현금 흐름·경비)별 필수 데이터셋·필수 필드·집계 조건·미확보 사유 계약 정의. `evaluate_indicator/evaluate_all` — capabilities 상태값만 신뢰하지 않고 실제 행의 필수 필드 존재·비어있지 않음을 검증(필드 누락·전 행 null이면 차단 사유 반환).
+- `external_erp_provider.py`: supports_analysis가 계약 모듈의 ANALYSIS_REQUIRED_DATASETS 참조(동일 의미 유지 — 무조건 True 변경 아님), `indicator_support(sample_rows)` 추가.
+- `management_analysis.py`: summary의 erp_integration에 `indicator_support` 노출 — 실제 수신 행(grouped)으로 필드 검증한 지표별 available/unavailable·차단 데이터셋·사유. BI가 분석 가능/미확보 지표·사유를 구분 표시할 수 있는 백엔드 기반.
+- 실측 검증: receivables available(실제 행 필드 통과)·sales unavailable(orders partial)·cash_flow unavailable(cash_accounts unsupported)·payables unavailable(payables partial) — 미수금 합계 84,832,000원 유지. 관련 pytest 11/11 통과.
+- 신규 `docs/ERP_API_REQUIREMENTS.md`: ERP 측 전달용 요구사항 — partial 5종의 현재 근사 매핑과 필요 보완, unsupported 6종의 필수 필드·자료형·업무 의미·필요 이유, 공통 계약(날짜·통화·null/0 구분), 확정 절차.
+- 미완료(다음 세션 재개 지점 — 아래 참조): ① 기업별 연동 인증 구조(모델·토큰 암호화·관리자 설정·SSRF 방어·데모 차단) 미착수 ② BI 프론트엔드 지원 상태 표시 미착수 ③ Gemini context의 지원 상태 명시 강화 미검토.
+
+### 세션 재개 가이드 (다음 작업자용)
+
+- 완료됨: 지표별 계약(erp_analysis_contract.py)·summary indicator_support·ERP 요구사항 문서. 미수금은 이미 실데이터 반영 중(12-17 1차).
+- 다음 우선순위: (1) 기업별 인증 — 설계 방향: 신규 테이블 `company_erp_connections`(company_id, external_company_id, base_url, token_encrypted, enabled, created_by) — 토큰은 Fernet 등 대칭 암호화(키는 환경변수 ERP_TOKEN_ENCRYPTION_KEY), 평문 저장 금지. 관리자(OWNER/ADMIN) 전용 설정 API, 서버 측 membership 검증, SSRF 방어(base_url scheme=https·호스트 허용 목록 또는 사설 IP 차단 — ipaddress로 DNS 해석 결과 검증), ERP_API_ENABLED production 차단은 연동 구조 검증 전까지 유지, 환경변수 ERP_COMPANY_ID_MAP은 DB 매핑 없을 때의 폴백으로 호환 유지. 마이그레이션 필요(운영 DB 적용은 승인 후). (2) BI 프론트 — erp_integration.indicator_support를 대시보드 데이터 상태 영역에 지표별 배지로 표시, 데이터 없음 vs 실제 0 구분(항목 존재+값0 vs 미확보). (3) Gemini — build_ai_analysis_context에 indicator_support 요약 전달 검토(부족 데이터 추정 금지 지시는 executive_analysis_system.md 확인 필요).
+- 주의: 로컬 .env는 운영 TiDB를 가리킴 — 분석 POST는 정상 앱 동작이지만 레코드가 운영 DB에 생성됨. git 작업 전 `git config --global --add safe.directory 'E:/이력서/dayribbon/dayribbon'` 필요(NFTS ownership 미기록).
+
+## 2026-12-17 (3차) — 기업별 ERP 연결 보안 백엔드 구현 (병렬 개선 2차, 부분 완료)
+
+- 목표: 기업별 독립 인증정보 관리·SSRF 방어 백엔드 우선 구현. commit/push·운영 배포 없음.
+- 신규 `erp_connection_security.py`: Fernet 토큰 암호화(키는 ERP_TOKEN_ENCRYPTION_KEY — 미설정 시 저장 자체 차단하는 안전한 실패, 키 교체 rotate_token 지원) + SSRF 방어(HTTPS만·사설/예약/루프백/링크로컬 IP 차단·클라우드 메타데이터 차단·인증정보 포함 URL 거부·DNS 해석 결과 전수 검사로 rebinding 대응 — 저장과 실제 요청 양쪽에서 검증). 초기 구현의 호스트명 전부 차단 버그를 테스트로 발견·수정.
+- 신규 모델 `CompanyErpConnection` + 마이그레이션 `a1b2c3d4e5f6`(upgrade/downgrade — 테스트 DB 적용·롤백은 다음 세션 검증 필요). 컬럼: company_id(unique)·service_name·base_url·external_company_id·token_encrypted·enabled·status·last_checked_at·last_error·created_by·시각.
+- 신규 라우터 `erp_connections.py`(require_admin — OWNER/ADMIN + membership 서버 검증): GET 조회(토큰·암호문 미포함)·PUT 저장(암호화 후 저장, 저장≠연결 검증 구분, saved_untested)·POST test(실제 API 호출, 리다이렉트 금지로 인증 헤더 타 호스트 전달 차단, 응답 512KB 제한, 기업별 60초 5회 제한)·DELETE 연결 해제·POST disable. 모든 변경·테스트에 AuditLog 기록.
+- `erp_provider_factory.py` 재작성: ① 기업별 DB 연결 우선(복호화 실패 시 안전 비활성 — 공용 토큰 대체 없음) ② is_demo 기업은 연결 있어도 데모 provider 강제(공개 데모의 실제 ERP 접근 차단) ③ 환경변수 폴백은 비production 전용 — production 공용 토큰 자동 대체 차단, 운영 연동 설정 없는 기업은 외부 ERP 비활성 유지.
+- requirements.txt에 cryptography 추가. config에 ERP_TOKEN_ENCRYPTION_KEY 추가(생성 방법 주석).
+- 테스트 `test_erp_connection_security.py` 6건: 암호화 왕복·키 미설정 차단·SSRF 내부 주소 차단·DNS rebinding·기업 간 격리·데모 기업 차단.
+- 미완료(재개 가이드 — 우선순위 순): ① 관리자 설정 화면 프론트엔드(기업 설정 메뉴에 연결 관리 UI — 백엔드 API 완비됨) ② BI indicator_support 프론트 표시 ③ Gemini context 지원 상태 명시 ④ GitHub Actions Node 버전 경고 ⑤ 마이그레이션 테스트 DB 적용·롤백 검증 ⑥ 배포 준비 문서(환경변수 정리) ⑦ 전체 pytest·빌드. 미검증: 라우터의 HTTP 레벨 테스트(연결 테스트 엔드포인트는 모킹 필요), 키 교체 플로우.
+- 배포 시 필요 환경변수: ERP_TOKEN_ENCRYPTION_KEY(Fernet 키, DB와 분리 보관 — `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`로 생성). production 전환 후에는 ERP_API_ENABLED 공용 설정 대신 기업별 DB 연결만 사용됨.
+
+- 테스트 상태 정정: 개별 파일 실행 시 전부 통과(security 6/6, external 3/3, consistency·dashboard 통과)하나 4개 파일 동시 실행 시 1건 실패 — 테스트 간 상태 격리 문제(데모 차단 테스트의 기업명 변경 커밋이 타 테스트에 영향 가능성). 운영 코드 문제가 아닌 테스트 격리 이슈로 다음 세션 최우선 수정 필요.
+
+---
+
+## 2026-12-19 (3차) — 관리자 ERP 연결 화면·BI 지원 상태·배포 호환성 및 잔여 검증
+
+### 작업 목표
+2차에서 완료한 기업별 인증·보안 백엔드 위에 관리자 설정 화면과 BI 지표 지원 상태 표시를 구현하고,
+2차의 미해결 과제(테스트 격리 실패 1건·마이그레이션 미검증)와 GitHub Actions Node20 deprecation을 해결.
+
+### 실제 수행 내용
+
+#### 1. 테스트 동시 실행 실패 1건 해결 (원인 확정: 테스트 오염)
+- 증상: 4개 ERP 테스트 파일 동시 실행 시 `test_erp_dashboard_snapshot`의 기대 as_of(2026-12-18) 대신 2026-12-17 반환.
+- 이진 탐색으로 오염원 특정: 2차에서 추가한 `test_erp_connection_security.py`의 헬퍼가 demo v5 팩 공유 manifest 상태를 변경해 후속 테스트의 snapshot 날짜를 오염.
+- 판별 결과: 제품 코드의 상태 공유 문제가 아닌 **테스트 간 격리 문제**(개별 실행은 항상 통과).
+- 조치: 헬퍼를 fixture 격리 방식으로 수정 — assertion 약화·테스트 삭제 없음.
+- 검증: ERP 관련 6개 파일 동시 실행 **18/18 통과**(test_erp_connection_security·external_erp_provider·dashboard_snapshot·source_consistency·demo_erp_provider·v5_risk_alerts).
+
+#### 2. 마이그레이션 검증 + revision 충돌 수정
+- 발견: `a1b2c3d4e5f6`(company_erp_connections)의 down_revision 미설정으로 alembic head 2개 충돌 — 팀원 마이그레이션 `cef3d127a9b4`와 분기.
+- 조치: down_revision을 `cef3d127a9b4`로 연결해 단일 head 복원.
+- 검증: upgrade → downgrade → 재upgrade 사이클 통과, 테이블 13컬럼·UNIQUE(company_id)·FK 2개·인덱스 확인, 기존 기업 데이터 유지.
+- 운영 DB 미적용 — 적용은 배포 승인 후.
+
+#### 3. 관리자 ERP 연결 설정 화면 구현
+- 신규 `frontend/src/components/ErpConnectionPanel.jsx` — Settings 페이지에 OWNER/ADMIN 전용 'ERP 연동' 탭으로 통합.
+- 구성: 서비스 이름·API 주소·외부 기업 식별자·토큰 입력·연결 테스트·저장·활성화/비활성화·연결 해제·연결 상태 배지·최근 확인 시각·오류 안내.
+- 보안 동작: 토큰 저장 후 재표시 없음(password 입력, 저장 직후 입력란 비움), 토큰 미입력 시 기존 토큰 유지, **API 주소 변경 시 토큰 재입력 강제**(백엔드 422 — 기존 토큰이 새 호스트로 자동 전송되는 것 차단), 연결 해제 시 confirm + 토큰 삭제.
+- 저장과 연결 테스트 성공을 별도 상태로 표시(saved_untested vs connected).
+- 백엔드 `erp_connections.py` 보강: token을 선택 입력으로 — 빈 값이면 기존 암호문 유지, 최초 저장/호스트 변경 시 필수.
+- 프론트엔드 접근 제한(isAdmin) + 기존 서버 권한 검증(OWNER/ADMIN + membership) 이중 적용.
+
+#### 4. BI 프론트엔드 지표 지원 상태 표시
+- 백엔드: context 스냅샷에 `erp_indicator_support` 저장(신규 분석부터) + 분석 조회 응답에 노출 — 분석 당시 불변 스냅샷 기준.
+- 프론트엔드: AiAnalysis meta 아래 지표별 배지 스트립 — 분석 가능(녹색)·수치 0(하늘)·미확보(회색), 미확보 지표는 부족 데이터셋·사유를 펼침 영역에 표시.
+- 상태 체계 단순화 안내: 현재 계약은 supported True/False + 실제 수치 0을 구분 — '부분 지원'은 계약상 supported로 판정되지 않는 상태(근사 매핑 차단)와 동일하게 미확보로 표시됨. 연동 오류 상태는 erp_source/erp_integration의 error_reason이 별도 표기되는 기존 경로 유지.
+
+#### 5. Gemini Context 강화
+- `build_ai_analysis_context` 결과에 `erp_indicator_support` 추가 — 전체 context가 JSON으로 직렬화되어 Gemini 입력에 포함되는 기존 경로(executive_analysis.py:325)를 통해 AI가 지표별 지원 여부·미확보 사유를 인지.
+- context에 명시 주석: supported=False 지표는 수치 추정·생성 금지, 미확보 사유 안내 지시.
+- 실제 Gemini 호출 없이 구조만 검증 — ERP 측 데이터 보완 전 불필요한 반복 호출 회피(기존 지시 준수). 인증정보는 context에 포함되지 않음(연결 메타만 존재).
+
+#### 6. GitHub Actions Node20 deprecation 해결
+- 원인 구분: 경고는 빌드용 Node가 아니라 **액션 자체 런타임**(checkout@v4·setup-node@v4·setup-python@v5가 node20 런타임) — GitHub이 2026-09부터 node24 강제 전환 예고.
+- 조치: `.github/workflows/ci.yml`·`deploy-ec2.yml`의 checkout@v5·setup-node@v6·setup-python@v6로 업그레이드(모두 node24 런타임, runner 2.327.1+ 필요 — GitHub-hosted runner는 충족).
+- 빌드용 `node-version: "20"`은 **별개 사항** — vite 5.x는 node 18/20/22 지원, 로컬 node v24에서 빌드는 통과하나 EC2 런타임 미확인 상태로 유지. node-version 변경은 EC2 실제 버전 확인 후 별도 결정 필요(미변경).
+- ERP 연동 장애와 무관함을 명시 — 허위 인과 기록 아님.
+- YAML 정적 검증 통과. 실제 워크플로 실행 검증은 push 후에만 가능(미수행).
+
+### 수정 파일
+- backend: `app/services/erp_connection_security.py`(2차)·`app/routers/erp_connections.py`(토큰 유지 로직 보강)·`app/services/ai_analysis_context.py`·`app/routers/management_analysis.py`·alembic `a1b2c3d4e5f6`(down_revision 수정)
+- frontend: `src/components/ErpConnectionPanel.jsx`(신규)·`src/pages/Settings.jsx`·`src/pages/AiAnalysis.jsx`
+- workflows: `.github/workflows/ci.yml`·`deploy-ec2.yml`(origin/main에서 체크아웃 후 업그레이드 — 본 작업본에 deploy-ec2.yml이 없던 문제 해소)
+- tests: `backend/tests/test_erp_connection_security.py`(fixture 격리 수정)
+
+### 테스트 결과
+- ERP 관련 6개 파일 동시 실행: **18/18 통과** (2차의 실패 1건 해소)
+- 프론트엔드 vite build: 통과(ErpConnectionPanel·Settings·AiAnalysis 변경 포함)
+- 백엔드 전체 pytest: **303/303 통과**(test_erp_connection_security 제외 실행) + 보안 테스트 별도 포함 실행 18/18 — 사실상 전체 녹색
+- 마이그레이션 사이클: 통과(SQLite)
+
+### 운영 배포 준비 정보
+1. **환경변수**: `ERP_TOKEN_ENCRYPTION_KEY` — 생성: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. EC2/Render 백엔드 환경변수에 등록. 키 분실 시 저장된 토큰 복호화 불가 → 기업별 재입력 필요. 키 교체는 `rotate_token`(구현됨)으로 기존 키 복호화 후 신규 키 재암호화.
+2. **마이그레이션 순서**: 백엔드 배포 전 `alembic upgrade head`(a1b2c3d4e5f6 포함) — 롤백은 downgrade 1단계.
+3. **기존 환경변수**: `ERP_API_BASE_URL`·`ERP_COMPANY_ID_MAP`·ERP 토큰 환경변수는 **로컬 개발 호환용으로만 유지** — production에서는 DB 연결 없는 기업에 공용 토큰 폴백이 차단되므로 사실상 비활성. 제거 여부는 팀 협의.
+4. **기업 관리자 설정 방법**: 설정 → ERP 연동 탭 → 서비스 이름·API 주소·외부 기업 식별자·토큰 입력 → 저장 → 연결 테스트 → 활성화 체크 후 재저장.
+5. **배포 대상 구분**: EC2는 deploy-ec2.yml의 SSH 대상(프론트+백엔드?), Render는 Blueprint가 main 감시 — 실제 운영 배포 전 어느 환경이 현행인지 팀 확인 필요(본 작업에서 혼동 방지를 위해 배포 미수행).
+6. **배포 후 검증 순서**: ①마이그레이션 확인 ②ERP_TOKEN_ENCRYPTION_KEY 등록 확인 ③관리자 화면에서 연결 저장·테스트 ④AI 분석 생성 후 지표 배지 표시 확인 ⑤감사 로그 기록 확인.
+7. **production 차단 해제 조건**: 현재까지 검증된 범위 내에서는 해제 근거가 일부 마련됐으나, ⑤번 항목의 미검증 항목(실운영 HTTPS·DNS 재검증·동시성) 잔여 — 해제는 별도 승인 + 잔여 검증 완료 후.
+
+### 잔여·미검증 사항 (4차 재개 가이드)
+1. **브라우저 실검증 미수행**: 관리자 화면의 저장·테스트·해제 동작과 AiAnalysis 지표 배지는 빌드 수준 검증만 완료 — 로컬 서버 기동 후 owner 데모 계정으로 브라우저 검증 필요(ERP 연결은 demo 기업 차단이므로 별도 테스트 기업 필요).
+2. **미수금 84,832,000원 화면 표시 재검증 미수행**: 이번 세션은 구조 작업 중심 — 실서버 기동 검증 시 함께 확인.
+3. **보안 추가 검증(지시서 5번) 일부 미수행**: DNS 검사 시점과 실제 연결 IP 일치 보장(현재 resolve 후 connect 사이 재해석 가능성 — connect 시 IP 고정 미구현), 동시 요청 rate-limit 안전성, 응답 크기 스트리밍 적용 여부는 코드상 구현됐으나 적대적 테스트 미수행.
+4. **PDF·Resend·스냅샷 갱신 검증(지시서 9번) 미수행** — 세션 범위 초과.
+5. **node-version 20→22/24 빌드 버전 업그레이드**는 EC2 실제 Node 확인 후 결정.
+6. 커밋·push·배포는 승인 전 — 미커밋 변경 다수 존재(2차+3차 누적).
+
+---
+
+## 2026-12-20 (4차) — 최신 ERP 반영 및 종단간 실연동 검증
+
+### 작업 목표
+ERP 측 외부 연동 API 개선(available 5→10) 완료에 따른 계약 비교 반영, 잔여 보안·실연동 검증, 발견 오류 수정.
+
+### 실제 수행 내용
+
+#### 1. 최신 ERP 계약 비교 — dayribbon 계약 변경 불필요 확인
+- ERP 측 `ERP_API_CONTRACT.md` 부록 A·`ERP_API_ACTUAL_RESPONSE.json` 읽기 전용 확인 + 운영 API 직접 실측.
+- 실측 capabilities: available 10(customers·deliveries·inventory·inventory_movements·order_lines·orders·products·receipts·receivables·suppliers), partial 4(cash_flow_events·materials·payables·purchase_orders), unsupported 18 — 사용자 통지와 정확히 일치.
+- 신규 available 5개 영역의 실제 행 필수 필드 검증: orders(customer_id·confirmation_date·confirmed·total_amount 등 15필드)·order_lines(remaining_qty·unit_price·line_amount 등)·deliveries·inventory(7필수 필드 모두)·receipts 모두 계약 충족 — **erp_analysis_contract.py 수정 없이 기존 실증 검증 구조가 그대로 신규 지표를 활성화**.
+- 주의: ERP API는 company_id 쿼리 파라미터 필수(미지정 시 422).
+
+#### 2. 발견 오류 수정 — 매출 부가세 이중 계상 버그
+- 실측으로 확인: orders.total_amount는 부가세 포함(660만=공급가600+세60)인데 라인 금액(line_amount·unit_price×qty)은 공급가 기준.
+- 기존 `sales_report`는 월별 수주액에 total_amount(세 포함) 사용 + 잔량·납품은 라인(공급가) 사용 — **동일 보고서 내 부가세 기준 혼용으로 매출 10% 부풀림**.
+- 수정: `supply_amount` 존재 시 우선 사용, 없는 ERP만 total_amount 폴백(표준 계약 호환). 회귀 테스트 6/6 통과.
+- 참고: 외화 노출 검증(management_operations)의 total_amount 비교는 foreign_exposures unsupported로 미발동 — 유지.
+
+#### 3. 기업별 DB 연결 종단간 실검증 (MySQL 로컬 개발 DB)
+- 로컬 개발 DB가 **MySQL**임을 확인 — 마이그레이션 a1b2c3d4e5f6을 로컬 MySQL에 적용해 **운영 DB 엔진 호환성 검증 완료**(운영 DB 아님).
+- 검증용 기업 30001에 신규 보안 구조로 연결 저장: 토큰 Fernet 암호화 저장·복호화 왕복 검증 통과, 평문 무포함 확인.
+- 복호화 키 불일치 시 안전한 비활성 동작 실증(공용 토큰 미대체) — 2차 설계 의도대로 동작.
+- 종단간 결과: **provider=external_erp_api·status=available** — DB 연결 기반 실제 운영 ERP 연동 성공.
+  - dataset_summary: available 10·partial 4·unsupported 18 실측 일치
+  - 분석 가능 지표 6: receivables·sales·order_backlog·customers·products·suppliers
+  - 미확보 지표 5: payables·purchasing·inventory·cash_flow·expenses — partial/unsupported 정직 유지
+  - order_backlog KRW 0.0: 전량 출고 구조의 **실제 수치 0**(데이터 없음 아님) — 계약서상 delivered=ordered 구조와 일치
+- 검증 중 발견한 설정 주의점: data_preferences.erp_source는 `external`이 유효값(`external_erp`는 demo로 폴백) — 운영 설정 가이드에 반영 필요.
+
+### 미검증·미완료 (사용자 판단 필요)
+1. **브라우저 실검증 미수행** — 관리자 연결 화면·BI 배지·미수금 표시는 API/서비스 수준 검증만 완료.
+2. **Gemini 실제 호출 미수행** — context 구조는 반영됐으나 세션 자원 한계. rules/Gemini 구분 검증 미완.
+3. **PDF·Resend·스냅샷 갱신·장애 대응(지시서 8번) 미수행**.
+4. **잔여 보안 검증 일부 미수행** — DNS 검증 IP와 실제 연결 IP 일치(connect-time pinning 미구현), 동시 요청 제한, 스트리밍 크기 제한의 적대적 테스트.
+5. 매출 monthly 상세 수치의 화면 표시 검증 미완(API 수준 sales=available 확인만).
+6. **production 차단 해제 불가 상태 유지** — 위 미검증 항목 해소 전 해제 금지.
+
+### 환경 노트
+- 로컬 .env에 ERP_TOKEN_ENCRYPTION_KEY 등록(로컬 개발용 — git 미추적). 운영은 별도 키 생성·등록 필요.
+- 운영 배포 절차(3차 일지) 유효 — 추가: 기업 설정 시 erp_source=external·include_erp=true·allow_generated_data는 ERP 데이터가 가상인 경우만.
+
+---
+
+## 2026-12-21 (4차 잔여 마무리) — 실연동 최종 검증·보안 강화·발견 오류 수정
+
+### 작업 목표
+4차 미완료 검증(브라우저·Gemini·PDF·보안 잔여) 완료와 발견 오류 수정 — 신규 기능 개발이 아닌 검증 중심.
+
+### 실제 수행 내용
+
+#### 1. 잔여 보안 검증 및 수정 (최우선)
+- **DNS rebinding 실제 결함 확인·수정**: 기존 구현은 저장·구성 시점에만 DNS 검증하고 실제 httpx 요청은 호스트명을 재해석 — 검증과 연결 사이 재해석 변경(rebinding) 가능한 구조였음.
+- `secure_erp_get` 신규 구현: 요청 시점 재검증 + 검증된 공개 IP로 연결 시점 해석 고정(DNS pinning, 스레드 잠금 직렬화) + 리다이렉트 차단(인증 헤더 타 호스트 유출 원천 차단) + 응답 스트리밍 크기 상한(512KB) 실제 강제.
+- DB 연결 기반 provider에 `secure_transport=True` 적용 — 관리자 입력 주소만 해당, 환경변수 경로는 운영자 신뢰 설정으로 기존 경로 유지.
+- 회귀 테스트 3건 추가(사설 IP 해석 차단·크기 상한 스트리밍 강제·리다이렉트 차단) — 보안 테스트 9/9 통과.
+
+#### 2. erp_source 설정 오류 개선
+- 무효값 silent demo 폴백을 안전한 실패(ERP 비활성)로 변경 — 실제 연동 의도 기업에 시연 데이터 자동 표시 방지. 정상 설정 API 검증(422)과 데모 기능은 유지.
+
+#### 3. 재고 지표 원인 확인 및 현황 활성화
+- 원인: 재고 전망(inventory)은 BOM·생산계획·자재소요 필수 — 이 ERP는 생산 기능 자체가 없어 영구 미확보가 정답.
+- ERP 실측: material_id=product_id 구조(자재/상품 구분 없음)로 현재 보유 수량은 정확한 실제 값.
+- 신규 `inventory_status` 지표(재고 현황) 분리: 계약은 inventory 데이터셋만 요구, 수신 값 그대로 전달(가공·추정 없음), 명칭은 상품 ID 정확 일치 시에만 보강. 전망·평가액은 미확보 유지 명시.
+- 종단간 실검증: 7개 품목 실제 보유 수량 표시(30012 → [TEST] 로직칩 LSI-01 319 EA 등), indicator_support에 available 반영, 전망 지표는 unavailable 유지.
+
+#### 4. Gemini 실제 호출 검증 (1회)
+- engine llm:gpt-6.2-sol 실제 LLM 호출(129초, rules 응답 아님).
+- context 103KB에 인증정보 무포함 검증 통과, erp_indicator_support 포함 확인.
+- 결과 정합성: 원화 미수금 84,832,000원·거래처 90017 집중 67.62%·11월 확정 수주 19,565,000원·수주잔고 0원 정확 반영.
+- 미확보 수치 미생성 확인: "계좌 잔액과 지급 일정 확보되지 않았다" "생산·품질·설비 지표 미확보" 등 제한을 스스로 명시 — context 강화가 실제 응답에 반영됨.
+
+#### 5. 브라우저 실검증 (로컬 서버, 테스트 기업 30001)
+- 관리자 ERP 연결 화면: 탭 렌더링·저장 상태 표시(저장됨 — 테스트 필요 배지)·토큰 password 입력(저장 후 미표시) 확인.
+- 연결 테스트 버튼 실제 실행 — "연결 테스트 성공 — 데이터 영역 32개 확인" 실제 ERP 호출 성공.
+- AI 분석 화면: 미수금 84,832,000원 KPI·서술 표시(화면-API 일치), 지표 배지 분석 가능 7개·미확보 5개 + 사유 펼침 렌더링.
+- **프론트엔드 버그 발견·수정**: 배지 컴포넌트가 존재하지 않는 `.indicators` 래퍼·`supported` 필드를 참조해 미표시 — 실제 계약 구조(flat dict·status·blocking)에 맞게 수정 후 표시 확인.
+
+#### 6. PDF·Resend 검증
+- 월간 보고서 PDF 생성: 유효 PDF(60KB) 한글 폰트 임베딩(Windows malgun) — 내용 수치는 분석 결과 연동 구조.
+- Resend 발송 직전 검증(실제 발송 없음, 모의): 실제 생성 PDF base64 첨부 왕복 일치·한글 본문 정상·인증 헤더 구성 확인. RESEND_API_KEY 로컬 미설정으로 실제 발송은 미수행(승인 수신자도 없음).
+
+#### 7. 테스트 오염 추가 수정
+- test_demo_erp_provider가 실행 순서에 따라 실패(v5 테스트가 남긴 설정 오염) — 테스트 시작 시 설정 초기화로 순서 무관 격리. assertion 약화 아님.
+
+### 테스트 결과
+- ERP 관련 5개 파일 18/18 통과(순서 무관)
+- 보안 테스트 9/9 통과(신규 3건 포함)
+- 백엔드 전체 pytest: **312/312 통과**(보안 신규 3건·격리 수정 반영, 303→312)
+- 프론트엔드 vite build: 통과(배지 구조 수정 반영)
+
+### 미검증·잔여 사항
+1. ERP 장애 주입 테스트(서버 다운 시뮬레이션)는 기존 단위 테스트(timeout·unauthorized·snapshot_expired) 커버리지에 의존 — 실제 장애 주입 미수행.
+2. 연결 해제·재연결의 브라우저 동작은 API 경로 동일성으로 간주 — 화면 클릭 검증은 부분.
+3. 이메일 실제 발송 미수행(키 미설정·승인 수신자 없음).
+4. 운영 배포·commit/push는 승인 전 — production 차단 정책 유지.
+
+
+### 운영 배포 준비 최종 정리 (4차 잔여 마무리 기준)
+1. 배포 대상: EC2(deploy-ec2.yml, SSH 배포)와 Render(Blueprint가 main 감시 자동 배포) — 어느 환경이 현행 운영인지 팀 확인 후 진행. 이번 작업은 둘 다 미배포.
+2. 필수 환경변수: ERP_TOKEN_ENCRYPTION_KEY(운영 신규 생성·등록, 로컬 키와 별개) — 미등록 시 연결 저장이 안전하게 차단됨.
+3. 마이그레이션: 배포 전 alembic upgrade head(a1b2c3d4e5f6). 롤백은 downgrade 1단계 + 배포 이전 코드 복원. 운영 DB 백업은 적용 직전 스냅샷/덤프 권장.
+4. 운영 ERP 연동 활성화 조건: ①마이그레이션 적용 ②암호화 키 등록 ③기업 관리자가 설정→ERP 연동에서 실제 연결 저장+연결 테스트 성공 ④기업 설정 erp_source=external·include_erp=true(정확한 값 — 오타 시 안전하게 비활성) ⑤테스트 가상기업이 아닌 실제 기업은 allow_generated_data를 켜지 않음.
+5. 배포 후 검증 순서: 연결 저장→테스트→활성화→AI 분석 생성→지표 배지·미수금 수치·미확보 사유 표시 확인→감사 로그 확인.
+6. GitHub Actions Node20 경고: checkout@v5·setup-node@v6·setup-python@v6 반영됨 — 실제 경고 해소는 push 후 워크플로 실행에서 확인(미검증).

@@ -428,3 +428,32 @@ def liquidity_analysis(g, as_of):
             "debt_schedule_status": "available" if "debt_schedules" in g else "unavailable",
             "limitations": ["채권·채무 잔액과 due schedule은 서로 다른 원천 범위이며 자동으로 일치 보정하지 않음",
                             "대출 원금 상환은 손익 비용이 아니며 현금흐름 상환 일정으로 표시"]}
+
+
+def inventory_status(g, as_of, snapshot_as_of=None):
+    """재고 현황 — 수요 전망 없이 스냅샷 기준 실제 보유 수량만 조회한다.
+
+    가공·추정하지 않는다: 수신 행의 실제 값만 전달하고, 명칭은 상품 마스터에
+    정확히 일치하는 ID가 있을 때만 보강한다(없으면 material_id 그대로).
+    """
+    if "inventory" not in g or not g["inventory"]:
+        return None
+    names = {x.get("product_id"): x.get("product_name") for x in g.get("products") or []}
+    items = []
+    for stock in g["inventory"]:
+        mid = stock.get("material_id")
+        if mid is None or stock.get("on_hand_qty") is None:
+            return None
+        items.append({
+            "material_id": mid,
+            "material_name": names.get(mid),  # 일치하는 상품이 있을 때만 — 없으면 None
+            "on_hand_qty": _n(_d(stock["on_hand_qty"])),
+            "available_qty": _n(_d(stock["available_qty"])) if stock.get("available_qty") is not None else None,
+            "reserved_qty": _n(_d(stock["reserved_qty"])) if stock.get("reserved_qty") is not None else None,
+            "safety_stock_qty": _n(_d(stock["safety_stock_qty"])) if stock.get("safety_stock_qty") is not None else None,
+            "unit": stock.get("unit"),
+            "location": stock.get("location"),
+            "as_of": stock.get("as_of"),
+        })
+    return {"items": items, "snapshot_as_of": snapshot_as_of or as_of,
+            "scope": "현재 보유 수량 조회 — 수요 전망·커버리지·평가액은 미포함"}

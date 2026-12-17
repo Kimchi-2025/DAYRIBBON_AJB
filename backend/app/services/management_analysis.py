@@ -9,7 +9,7 @@ from .erp_provider_factory import select_erp_provider
 from .external_erp_provider import ERPProviderError
 from .management_calculations import cash_forecast, order_backlog, sales_report
 from .management_financial import financial_report
-from .management_operations import inventory_analysis, production_analysis, foreign_exposure_analysis, purchasing_analysis, liquidity_analysis
+from .management_operations import inventory_analysis, inventory_status as inventory_status_calc, production_analysis, foreign_exposure_analysis, purchasing_analysis, liquidity_analysis
 from .finance_market_provider import FinanceMarketProvider
 from .management_sensitivity import integrated_impact_analysis
 
@@ -229,6 +229,22 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
             else:
                 entry["period"] = {"from": as_of, "to": (date.fromisoformat(as_of) + timedelta(days=91)).isoformat()} if name != "production" else {"from": value["monthly"][0]["month"] if value.get("monthly") else None, "to": value.get("latest_completed_month")}
         extra[name] = entry
+    # 재고 현황 — 수요 전망(inventory 지표)과 별개로 실제 보유 수량만 조회한다.
+    # BOM·생산 미지원 ERP에서도 현황은 정확한 실제 값이므로 독립 지표로 제공한다.
+    inv_status_entry = None
+    if provider and erp_status == "available" and provider.supports_analysis("inventory_status") and snapshot_date_supported:
+        try:
+            inv_value = inventory_status_calc(grouped, as_of, snapshot_as_of=snapshot_as_of)
+            if inv_value is not None:
+                inv_status_entry = result("inventory_status", inv_value, "partial", "mixed",
+                                          "스냅샷 기준 실제 보유 수량 — 전망·평가액 미포함",
+                                          ["수요 전망·커버리지는 BOM·생산 데이터 미확보로 미제공", "재고 평가액은 단가 원천 미확보로 미제공"])
+                inv_status_entry["source_ref"] = ["inventory"]
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            inv_status_entry = None
+    if inv_status_entry is not None:
+        extra["inventory_status"] = inv_status_entry
+
     purchasing_status = "error" if erp_status == "error" or "purchasing_inventory_bom" in erp_errors else "unavailable"
     purchasing_value = None
     if (provider and provider.supports_analysis("purchasing") and erp_status == "available"
@@ -272,11 +288,20 @@ def _build_core(db, user, requested_as_of=None, include_external=True):
     for item in datasets.values():
         status = item.get("status") or "unavailable"
         dataset_summary[status] = dataset_summary.get(status, 0) + 1
+    # 지표별 지원 상태 — 실제 수신 행(grouped)의 필수 필드까지 검증해 BI가
+    # 분석 가능 지표·미확보 지표·사유를 구분해 표시할 수 있도록 한다.
+    indicator_support = None
+    if provider and erp_status == "available" and hasattr(provider, "indicator_support"):
+        try:
+            indicator_support = provider.indicator_support(sample_rows=grouped)
+        except (AttributeError, KeyError, TypeError):
+            indicator_support = None
     erp_integration = {
         "provider": metadata.get("provider"), "status": metadata.get("status", erp_status),
         "error_reason": erp_error_reason, "generated_data": metadata.get("generated_data"),
         "snapshot_as_of": snapshot_as_of, "dataset_summary": dataset_summary,
         "datasets": datasets, "area_errors": erp_errors,
+        "indicator_support": indicator_support,
     }
     return {"company_id": user.company_id, "as_of": as_of, "erp_snapshot_as_of": snapshot_as_of,
             "erp_integration": erp_integration,
