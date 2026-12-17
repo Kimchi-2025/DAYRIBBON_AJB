@@ -15,13 +15,22 @@ server {
     }
 
     # /api는 백엔드로 프록시 (docker-compose: backend / Cloud Run: BACKEND_URL env)
+    # https upstream은 SNI·Host를 API 호스트로 명시한다 (run.app 공유 프론트엔드 라우팅 필수)
     location /api/ {
         proxy_pass ${BACKEND_URL};
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${API_HOST};
+        proxy_set_header Host ${API_HOST};
+        proxy_read_timeout 180s;
     }
 
     # 파일 20MB 제한은 백엔드에서 검사하고 멀티파트 요청에는 여유를 둔다.
     location ~ ^/api/financial/upload(?:/preview)?$ {
         client_max_body_size 21m;
         proxy_pass ${BACKEND_URL};
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${API_HOST};
+        proxy_set_header Host ${API_HOST};
+        proxy_read_timeout 180s;
     }
 }
