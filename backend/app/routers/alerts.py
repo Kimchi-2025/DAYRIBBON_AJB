@@ -2,7 +2,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import config
 from ..database import get_db
 from ..deps import audit, get_current_user, require_admin, require_write
 from ..models import (
@@ -10,6 +9,7 @@ from ..models import (
     NotificationSetting, RiskAlert, User,
 )
 from ..schemas import NotificationSettingUpdate
+from ..services.analysis_engine import _erp_risk_scan_permitted
 
 router = APIRouter(prefix="/api", tags=["alerts"])
 
@@ -57,9 +57,9 @@ def list_alerts(status: str | None = None, severity: str | None = None,
         RiskAlert.status != "resolved",
         RiskAlert.related_type != "",
     )
-    # ERP 위험 탐지가 실행되지 않는 환경의 risk:erp:* 알림은 이 환경의 산출물이
-    # 아니므로(외부/테스트 유입분) 목록에서 제외한다 — 탐지 함수의 가드와 동일 조건.
-    if config.IS_PROD or config.ERP_DEMO_VERSION != "v5" or not config.ERP_DEMO_ENABLED:
+    # ERP 위험 탐지가 이 기업에 대해 실행될 수 없는 경우 risk:erp:* 알림은 이 환경의
+    # 산출물이 아니므로(외부/테스트 유입분) 목록에서 제외한다 — 탐지 가드와 동일 조건.
+    if not _erp_risk_scan_permitted(db, user.company_id):
         base = base.filter(~RiskAlert.related_type.startswith("risk:erp:"))
     all_rows = base.order_by(RiskAlert.created_at.desc()).all()
     all_rows = _filter_current_news_alerts(db, user.company_id, all_rows)

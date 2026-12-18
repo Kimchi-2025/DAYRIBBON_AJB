@@ -19,7 +19,9 @@ from ..models import (
     AnalysisResult, Company, CustomerMonthly, FinancialMonthly, MarketSeries,
     NewsItem, Notification, NotificationSetting, ProductMonthly, RiskAlert,
 )
-from ..utils import company_or_common, fmt_krw, month_range, prev_month
+from ..utils import (
+    DEMO_EVENT_SERIES_SOURCE, company_or_common, fmt_krw, month_range, prev_month,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +96,12 @@ def compute_kpis(db: Session, company_id: int) -> dict:
     }
 
     # 환율 시계열 최신/이전 (공통 데이터 + 기업 전용 데이터)
+    # 데모 이벤트가 주입한 테스트 시계열은 정상적인 위험 평가에서 제외한다.
     fx = (
         db.query(MarketSeries)
         .filter(company_or_common(MarketSeries.company_id, company_id),
-                MarketSeries.series_key == "USD_KRW")
+                MarketSeries.series_key == "USD_KRW",
+                MarketSeries.source != DEMO_EVENT_SERIES_SOURCE)
         .order_by(MarketSeries.month)
         .all()
     )
@@ -411,20 +415,34 @@ def _detect_assessment_risks(db, company_id, period, detected=None):
     return created, True
 
 
+def _erp_risk_scan_permitted(db, company_id) -> bool:
+    """ERP 위험 탐지의 전역 + 기업별 허용 조건.
+
+    전역: ERP_DEMO_ENABLED=1 이고 ERP_DEMO_VERSION이 v5일 것.
+    기업: 시연용 ERP 데이터 사용을 명시적으로 허용(include_erp,
+    allow_generated_data, erp_source=demo)할 것.
+    이 조건을 만족하는 기업에만 탐지가 실행되며, 알림 목록 필터도 동일 조건을 쓴다.
+    """
+    from .. import config
+    from ..models import CompanyAnalysisSettings
+
+    if config.ERP_DEMO_VERSION != "v5" or not config.ERP_DEMO_ENABLED:
+        return False
+    settings = db.get(CompanyAnalysisSettings, company_id)
+    prefs = settings.data_preferences if settings and settings.data_preferences else {}
+    return (prefs.get("include_erp") is True and prefs.get("allow_generated_data") is True
+            and prefs.get("erp_source", "demo") == "demo")
+
+
 def _detect_v5_erp_risks(db, company_id, trigger, detected=None):
     from fastapi import HTTPException
     from .. import config
-    from ..models import CompanyAnalysisSettings, User
+    from ..models import User
     from .erp_demo_provider import VersionedDemoERPProvider
     from .management_analysis import build_management_analysis
 
     """반환: (생성된 알림 목록, 평가 수행 여부). 스캔이 실제로 완료된 경우에만 True."""
-    if config.IS_PROD or config.ERP_DEMO_VERSION != "v5" or not config.ERP_DEMO_ENABLED:
-        return [], False
-    settings = db.get(CompanyAnalysisSettings, company_id)
-    prefs = settings.data_preferences if settings and settings.data_preferences else {}
-    if (prefs.get("include_erp") is not True or prefs.get("allow_generated_data") is not True
-            or prefs.get("erp_source", "demo") != "demo"):
+    if not _erp_risk_scan_permitted(db, company_id):
         return [], False
     bind = db.get_bind()
     cache_key = (bind.url.drivername, bind.url.database, company_id, config.ERP_DEMO_VERSION)
@@ -780,7 +798,8 @@ def _data_signature(db: Session, company_id: int) -> str:
     news_sig = md5(news, lambda r: str(r[0]))
 
     series = (db.query(MarketSeries)
-              .filter(company_or_common(MarketSeries.company_id, company_id))
+              .filter(company_or_common(MarketSeries.company_id, company_id),
+                      MarketSeries.source != DEMO_EVENT_SERIES_SOURCE)
               .order_by(MarketSeries.series_key, MarketSeries.month).all())
     series_sig = md5(series, lambda r: f"{r.series_key},{r.month},{r.value}")
     return f"f{fin_sig}:n{news_sig}:s{series_sig}"

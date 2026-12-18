@@ -8,6 +8,7 @@ from ..database import get_db
 from ..deps import audit, get_current_user, require_write
 from ..models import DemoEvent, MarketSeries, User
 from ..services.analysis_engine import run_pipeline
+from ..utils import DEMO_EVENT_SERIES_SOURCE
 
 router = APIRouter(prefix="/api/demo-events", tags=["demo-events"])
 
@@ -87,7 +88,7 @@ def run_event(event_key: str, user: User = Depends(require_write),
                 new_val = round(last.value * (1 + ev["change_pct"] / 100), 4)
             db.add(MarketSeries(company_id=cid, series_key=key,
                                 series_name=last.series_name, unit=last.unit,
-                                source="(데모) 이벤트 생성", month=new_month, value=new_val))
+                                source=DEMO_EVENT_SERIES_SOURCE, month=new_month, value=new_val))
             steps.append(f"1. {last.series_name} 신규 데이터 등록: {new_month} = {new_val}")
 
     # 수요 둔화 이벤트: 부정 뉴스 추가

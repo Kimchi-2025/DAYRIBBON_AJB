@@ -433,7 +433,7 @@ class RiskAlert(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     related_type: Mapped[str] = mapped_column(String(50), default="")
     related_id: Mapped[int] = mapped_column(Integer, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="unread")  # unread/read/acknowledged
+    status: Mapped[str] = mapped_column(String(20), default="unread")  # unread/read/acknowledged/resolved(시스템 해소)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

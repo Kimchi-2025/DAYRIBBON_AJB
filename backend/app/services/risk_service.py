@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..models import (
     Company, CustomerMonthly, FinancialMonthly, MarketSeries,
 )
-from ..utils import company_or_common
+from ..utils import DEMO_EVENT_SERIES_SOURCE, company_or_common
 
 GRADES = ["정상", "관심", "주의", "위험", "심각"]
 HOLD = "판단 보류"
@@ -40,9 +40,11 @@ def _latest_two(series_rows):
 
 
 def _series(db, company_id, key):
+    # 데모 이벤트가 주입한 테스트 시계열은 정상적인 위험 평가에서 제외한다.
     return (db.query(MarketSeries)
             .filter(company_or_common(MarketSeries.company_id, company_id),
-                    MarketSeries.series_key == key)
+                    MarketSeries.series_key == key,
+                    MarketSeries.source != DEMO_EVENT_SERIES_SOURCE)
             .order_by(MarketSeries.month).all())
 
 
