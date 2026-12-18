@@ -180,9 +180,11 @@ def _mk_analysis(db, company_id, analysis_type, title, summary, details,
 
 
 def _mk_alert(db, company_id, severity, category, title, message,
-              related_type="", related_id=None):
+              related_type="", related_id=None, detected=None):
     # 새 감지 경로는 대상과 기준 기간을 식별자로 사용해 반복 실행을 멱등 처리한다.
     # 같은 등급이면 문구/관측값을 갱신하되 사용자의 읽음·인지 상태는 보존한다.
+    if detected is not None:
+        detected.add((related_type, related_id))
     dedup_key = related_type.startswith("risk:") or related_type.startswith("news_item:")
     if dedup_key:
         previous = (
@@ -193,6 +195,13 @@ def _mk_alert(db, company_id, severity, category, title, message,
             .order_by(RiskAlert.created_at.desc(), RiskAlert.id.desc())
             .first()
         )
+        if previous and previous.status == "resolved":
+            # 해소됐던 위험이 재탐지되면 같은 알림을 되살려 신규 알림으로 취급한다.
+            previous.status = "unread"
+            previous.severity = severity
+            previous.title = title
+            previous.message = message
+            return previous
         if previous and previous.severity == severity:
             previous.title = title
             previous.message = message
@@ -361,22 +370,26 @@ def _management_risk_candidates(summary):
     return candidates
 
 
-def _record_risk_candidate(db, company_id, candidate):
+def _record_risk_candidate(db, company_id, candidate, detected=None):
     alert = _mk_alert(db, company_id, candidate["severity"], candidate["category"],
                       candidate["title"], candidate["message"],
-                      related_type=candidate["related_type"])
+                      related_type=candidate["related_type"], detected=detected)
     if alert and _setting(db, company_id, "risk_alert"):
         _mk_notification(db, company_id, "risk", f"위험 알림: {alert.title}", alert.message)
     return alert
 
 
-def _detect_assessment_risks(db, company_id, period):
-    """기존 위험 프로필 중 기존 KPI 알림과 겹치지 않는 평가 항목을 연결한다."""
+def _detect_assessment_risks(db, company_id, period, detected=None):
+    """기존 위험 프로필 중 기존 KPI 알림과 겹치지 않는 평가 항목을 연결한다.
+
+    반환: (생성된 알림 목록, 평가 수행 여부). 평가가 수행되지 않았으면 False —
+    해당 유형의 기존 알림을 해소 판단에서 제외하기 위해 사용한다.
+    """
     from .risk_service import assess_risks
 
-    assessment = assess_risks(db, company_id)
     if not period:
-        return []
+        return [], False
+    assessment = assess_risks(db, company_id)
     selected = {"금리": "interest", "재고 부담": "inventory", "재무 안정성": "stability"}
     created = []
     for item in assessment.get("items", []):
@@ -392,44 +405,45 @@ def _detect_assessment_risks(db, company_id, period):
                         f"근거: {item.get('evidence')}; 비교 기준: {item.get('basis')}; "
                         "시나리오: 내부 데이터 평가; 데이터 출처: 내부 재무·시장 데이터; 관련 화면: KPI 분석"),
         }
-        alert = _record_risk_candidate(db, company_id, candidate)
+        alert = _record_risk_candidate(db, company_id, candidate, detected)
         if alert:
             created.append(alert)
-    return created
+    return created, True
 
 
-def _detect_v5_erp_risks(db, company_id, trigger):
+def _detect_v5_erp_risks(db, company_id, trigger, detected=None):
     from fastapi import HTTPException
     from .. import config
     from ..models import CompanyAnalysisSettings, User
     from .erp_demo_provider import VersionedDemoERPProvider
     from .management_analysis import build_management_analysis
 
+    """반환: (생성된 알림 목록, 평가 수행 여부). 스캔이 실제로 완료된 경우에만 True."""
     if config.IS_PROD or config.ERP_DEMO_VERSION != "v5" or not config.ERP_DEMO_ENABLED:
-        return []
+        return [], False
     settings = db.get(CompanyAnalysisSettings, company_id)
     prefs = settings.data_preferences if settings and settings.data_preferences else {}
     if (prefs.get("include_erp") is not True or prefs.get("allow_generated_data") is not True
             or prefs.get("erp_source", "demo") != "demo"):
-        return []
+        return [], False
     bind = db.get_bind()
     cache_key = (bind.url.drivername, bind.url.database, company_id, config.ERP_DEMO_VERSION)
     now = monotonic()
     if trigger == "schedule":
         cached = _ERP_SCAN_CACHE.get(cache_key)
         if cached is not None and now - cached < max(30, config.AUTO_ANALYSIS_INTERVAL_SEC):
-            return []
+            return [], False
     try:
         provider = VersionedDemoERPProvider()
         analysis_date = provider.manifest.get("analysis_as_of_date")
         snapshot_date = provider.manifest.get("as_of_date")
         if (not analysis_date or not snapshot_date
                 or not provider.supports_analysis_date(analysis_date)):
-            return []
+            return [], False
         user = (db.query(User).filter(User.company_id == company_id, User.is_active.is_(True))
                 .order_by(User.id).first())
         if not user:
-            return []
+            return [], False
         summary = build_management_analysis(db, user, analysis_date,
                                             include_external=False, refresh=False)
         source = summary.get("erp_source") or {}
@@ -437,31 +451,85 @@ def _detect_v5_erp_risks(db, company_id, trigger):
                 or source.get("provider") != "demo_erp"
                 or source.get("version") != provider.manifest.get("version")
                 or source.get("generated_data") is not True or source.get("selected_source") != "demo"):
-            return []
+            return [], False
         created = []
         for candidate in summary.get("detected_risks") or _management_risk_candidates(summary):
-            alert = _record_risk_candidate(db, company_id, candidate)
+            alert = _record_risk_candidate(db, company_id, candidate, detected)
             if alert:
                 created.append(alert)
         if trigger == "schedule":
             _ERP_SCAN_CACHE[cache_key] = now
             if len(_ERP_SCAN_CACHE) > 128:
                 _ERP_SCAN_CACHE.pop(min(_ERP_SCAN_CACHE, key=_ERP_SCAN_CACHE.get), None)
-        return created
+        return created, True
     except (OSError, ValueError, KeyError, TypeError, ArithmeticError, HTTPException) as exc:
         logger.warning("ERP risk evaluation skipped for company %s (%s)", company_id, type(exc).__name__)
-        return []
+        return [], False
 
 
+
+
+# 데이터 기준 KPI 규칙과 뉴스 탐지가 생산하는 related_type 접두사 — has_data 시에만 평가된다.
+_KPI_NEWS_PREFIXES = (
+    "risk:fx:", "risk:profitability:", "risk:revenue:",
+    "risk:material_cost:", "risk:customer_concentration:", "news_item:",
+)
+
+
+def _resolve_stale_alerts(db, company_id, detected, evaluated_prefixes):
+    """정상적으로 재평가된 위험 유형 중 재탐지되지 않은 알림을 'resolved'로 전이한다.
+
+    - 'resolved'는 사용자 확인 상태(unread/read/acknowledged)와 구분되는 시스템 해소 상태다.
+    - 평가가 수행되지 않은 유형(데이터 미확보·전제 조건 미충족·평가 실패)은 건드리지 않는다.
+    - 같은 식별자의 알림이 여러 건이면 최신 1건만 남기고 나머지도 해소한다.
+    """
+    if not evaluated_prefixes:
+        return
+    rows = (
+        db.query(RiskAlert)
+        .filter(RiskAlert.company_id == company_id,
+                RiskAlert.status != "resolved",
+                or_(*[RiskAlert.related_type.startswith(p) for p in evaluated_prefixes]))
+        .all()
+    )
+    latest = {}
+    for a in rows:
+        key = (a.related_type, a.related_id)
+        cur = latest.get(key)
+        if cur is None or (a.created_at or datetime.min, a.id) > (cur.created_at or datetime.min, cur.id):
+            latest[key] = a
+    for a in rows:
+        key = (a.related_type, a.related_id)
+        if key not in detected or latest[key] is not a:
+            a.status = "resolved"
 
 
 def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[RiskAlert]:
-    """임계값 기반 위험 감지. 새 알림과 알림(Notification)을 생성한다."""
+    """임계값 기반 위험 감지. 새 알림과 알림(Notification)을 생성한다.
+
+    실제로 평가가 수행된 위험 유형만 해소 판정 대상이 된다 — 데이터 미확보나
+    평가 실패·미실행은 위험 해소로 처리하지 않는다.
+    """
     kpis = compute_kpis(db, company_id)
-    created = _detect_assessment_risks(db, company_id, kpis.get("month"))
-    created.extend(_detect_v5_erp_risks(db, company_id, trigger))
-    if not kpis.get("has_data"):
-        return created
+    detected = set()   # 이번 평가에서 실제로 탐지된 (related_type, related_id)
+    evaluated = set()  # 이번 평가가 실제로 수행된 related_type 접두사
+    created, kpi_ran = _detect_assessment_risks(db, company_id, kpis.get("month"), detected)
+    if kpi_ran:
+        evaluated.add("risk:kpi:")
+    erp_created, erp_ran = _detect_v5_erp_risks(db, company_id, trigger, detected)
+    created.extend(erp_created)
+    if erp_ran:
+        evaluated.add("risk:erp:")
+    if kpis.get("has_data"):
+        evaluated.update(_KPI_NEWS_PREFIXES)
+        created.extend(_detect_kpi_and_news_alerts(db, company_id, kpis, detected))
+    _resolve_stale_alerts(db, company_id, detected, evaluated)
+    return created
+
+
+def _detect_kpi_and_news_alerts(db, company_id, kpis, detected) -> list[RiskAlert]:
+    """최신 데이터 기준 KPI 임계값 규칙과 중요 뉴스로 위험 알림을 생성한다."""
+    created = []
     company = db.get(Company, company_id)
     period = str(kpis.get("month") or "latest")
 
@@ -483,6 +551,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
                 f"외화 결제 비중 {company.fx_settlement_ratio*100:.0f}% 기준 단순 환산 시 "
                 f"연간 수입 비용이 약 {fmt_krw(impact_amt)} 증가할 수 있습니다(조건 동일 가정의 시나리오).",
                 related_type=f"risk:fx:{period}",
+                detected=detected,
             )
             if a:
                 created.append(a)
@@ -501,6 +570,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"최근 월 영업이익률 {kpis['op_margin']}%로 전년동월 대비 {kpis['op_margin_yoy']:+.1f}%p 변동했습니다. "
             f"원자재 비용 비중({kpis['raw_material_ratio']}%)과 제품별 수익률을 점검하세요.",
             related_type=f"risk:profitability:{period}",
+            detected=detected,
         )
         if a:
             created.append(a)
@@ -517,6 +587,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"최근 월 매출 {fmt_krw(kpis['revenue'])}로 전년동기 대비 {yoy:+.1f}%입니다. "
             f"주요 거래처별 매출과 산업 수요 지표를 함께 확인하세요.",
             related_type=f"risk:revenue:{period}",
+            detected=detected,
         )
         if a:
             created.append(a)
@@ -530,6 +601,7 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"원자재 비용 비중 {kpis['raw_material_ratio']}%로 상승",
             "매출 대비 원자재 구매 비용 비중이 높습니다. 원자재 가격 추이와 장기 공급 계약 조건을 검토하세요.",
             related_type=f"risk:material_cost:{period}",
+            detected=detected,
         )
         if a:
             created.append(a)
@@ -541,30 +613,39 @@ def detect_risks(db: Session, company_id: int, trigger: str = "auto") -> list[Ri
             f"최대 거래처 매출 의존도 {kpis['top1_customer_share']}%",
             "특정 거래처에 매출이 집중되어 있습니다. 해당 거래처의 수요 변동이 실적에 직접 영향을 줍니다.",
             related_type=f"risk:customer_concentration:{period}",
+            detected=detected,
         )
         if a:
             created.append(a)
 
     # 6) 부정적 중요 뉴스 — 기업 전용은 NewsItem.importance, 공통 뉴스는 기업별 점수 사용
+    # 데모/테스트 뉴스와 관련성 미산정(점수 0) 뉴스는 위험 알림 대상이 아니다.
     from ..models import CompanyNewsScore as _CNS
-    neg = (
-        db.query(NewsItem)
+    neg_row = (
+        db.query(NewsItem, _CNS)
         .outerjoin(_CNS, (_CNS.news_item_id == NewsItem.id)
                    & (_CNS.company_id == company_id))
-        .filter(NewsItem.sentiment == "negative")
+        .filter(NewsItem.sentiment == "negative", NewsItem.is_demo.is_(False))
         .filter(or_(
-            (NewsItem.company_id == company_id) & (NewsItem.importance == "높음"),
+            (NewsItem.company_id == company_id) & (NewsItem.importance == "높음")
+                & (NewsItem.relevance_score > 0),
             (NewsItem.company_id.is_(None)) & (_CNS.importance == "높음"),
         ))
         .order_by(NewsItem.published_at.desc())
         .first()
     )
-    if neg:
+    if neg_row:
+        neg, score = neg_row
+        # 공통 뉴스의 관련성은 기업별 점수(CompanyNewsScore), 기업 전용은 뉴스 자체 점수
+        rel = neg.relevance_score if neg.company_id == company_id else (score.relevance_score if score else 0)
+        impact = (neg.impact_on_company if neg.company_id == company_id
+                  else (score.impact_on_company if score else "")) or ""
         a = _mk_alert(
             db, company_id, "관심", "뉴스",
             f"부정적 산업 뉴스: {neg.title[:60]}",
-            f"관련성 {neg.relevance_score}점의 부정적 뉴스가 등록되었습니다. {neg.impact_on_company}",
+            f"관련성 {rel:.0f}점의 부정적 뉴스가 등록되었습니다. {impact}",
             related_type=f"news_item:{neg.id}", related_id=neg.id,
+            detected=detected,
         )
         if a:
             created.append(a)
