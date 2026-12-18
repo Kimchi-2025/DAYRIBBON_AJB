@@ -1,0 +1,33 @@
+# GitHub push → Cloud Build → Cloud Run 자동 배포 (Kimchi-2025/DAYRIBBON_AJB main)
+# 리전/프로젝트는 트리거 실행 프로젝트 설정을 따른다.
+steps:
+  # 1) 백엔드 이미지 (Dockerfile은 repo 루트 컨텍스트 기준)
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'backend/Dockerfile', '-t',
+           'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/api:$COMMIT_SHA', '.']
+  # 2) 프론트엔드 이미지
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'frontend/Dockerfile', '-t',
+           'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/web:$COMMIT_SHA', 'frontend/']
+  # 3) 이미지 push — images: 필드는 전체 성공 후에만 올라가므로 배포 전에 명시 push한다.
+  - name: gcr.io/cloud-builders/docker
+    args: ['push',
+           'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/api:$COMMIT_SHA']
+  - name: gcr.io/cloud-builders/docker
+    args: ['push',
+           'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/web:$COMMIT_SHA']
+  # 4) 백엔드 배포 — env는 서비스에 이미 주입돼 있어 기존 값 유지(--update-env-vars 없음)
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args: ['run', 'deploy', 'dayribbon-api',
+           '--image', 'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/api:$COMMIT_SHA',
+           '--region', 'asia-northeast3', '--platform', 'managed', '--quiet']
+  # 5) 프론트엔드 배포
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args: ['run', 'deploy', 'dayribbon-web',
+           '--image', 'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/web:$COMMIT_SHA',
+           '--region', 'asia-northeast3', '--platform', 'managed', '--quiet']
+images:
+  - 'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/api:$COMMIT_SHA'
+  - 'asia-northeast3-docker.pkg.dev/$PROJECT_ID/dayribbon/web:$COMMIT_SHA'

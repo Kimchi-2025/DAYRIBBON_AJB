@@ -131,18 +131,18 @@ def test_news_proxy_passes_filters_defaults_and_next_offset(monkeypatch):
     calls = []
 
     def fake_get(url, *, params, timeout):
-        assert url.endswith("/industry-trends/news")
+        assert url.endswith("/industry-trends/registry/news")
         assert timeout == 15
         calls.append(params)
         offset = params["offset"]
         return httpx.Response(200, request=httpx.Request("GET", url), json={
-            "groups": [{"candidate_group_id": str(offset)}], "total_count": 13,
+            "groups": [{"candidate_group_id": str(offset)}], "items": [], "total_count": 13,
             "count": 13, "page_count": 1, "offset": offset, "has_more": offset == 0,
             "next_offset": 4 if offset == 0 else None, "industries": [],
             "analysis_complete_count": 2, "analysis_status": "completed",
         })
 
-    monkeypatch.setenv("FINANCE_API_TIMEOUT_SEC", "15")
+    monkeypatch.setattr("app.services.finance_market_provider.FINANCE_API_TIMEOUT_SEC", 15)
     monkeypatch.setattr("app.services.finance_market_provider.httpx.get", fake_get)
     client = TestClient(app)
     url = "/api/news/finance-industry-trends/news"
@@ -172,7 +172,7 @@ def test_group_articles_proxy_preserves_errors_without_caching(monkeypatch):
 
     def fake_get(url, *, params, timeout):
         assert url.endswith("/industry-trends/news/group-articles")
-        assert timeout == 10
+        assert timeout == FinanceMarketProvider().timeout
         calls.append(params)
         outcome = next(outcomes)
         if outcome == "timeout":

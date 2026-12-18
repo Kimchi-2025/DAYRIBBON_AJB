@@ -5,33 +5,72 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import audit, get_current_user, require_admin, require_write
 from ..models import (
-    AnalysisJob, Notification, NotificationDelivery, NotificationSetting, RiskAlert, User,
+    AnalysisJob, CompanyNewsScore, NewsItem, Notification, NotificationDelivery,
+    NotificationSetting, RiskAlert, User,
 )
 from ..schemas import NotificationSettingUpdate
+from ..services.analysis_engine import _erp_risk_scan_permitted
 
 router = APIRouter(prefix="/api", tags=["alerts"])
 
 SEVERITY_ORDER = {"심각": 0, "위험": 1, "주의": 2, "관심": 3, "정상": 4}
 
 
+def _filter_current_news_alerts(db, company_id, rows):
+    """news_item:* 알림은 연결 뉴스가 현재도 유효한 경우만 남긴다.
+
+    유효 기준 — 데모 뉴스가 아니고 관련성이 확인된 뉴스:
+    기업 전용 뉴스는 relevance_score>0(미산정=0 제외)이고 importance='높음',
+    공통 뉴스는 해당 기업의 CompanyNewsScore importance='높음'.
+    """
+    ids = {a.related_id for a in rows
+           if a.related_type.startswith("news_item:") and a.related_id}
+    if not ids:
+        return rows
+    news = {n.id: n for n in db.query(NewsItem).filter(NewsItem.id.in_(ids)).all()}
+    scored = {s.news_item_id for s in db.query(CompanyNewsScore).filter(
+        CompanyNewsScore.company_id == company_id,
+        CompanyNewsScore.news_item_id.in_(ids),
+        CompanyNewsScore.importance == "높음").all()}
+
+    def valid(a):
+        if not a.related_type.startswith("news_item:"):
+            return True
+        n = news.get(a.related_id)
+        if n is None or n.is_demo:
+            return False
+        if n.company_id == company_id:
+            return n.relevance_score > 0 and n.importance == "높음"
+        return n.company_id is None and a.related_id in scored
+
+    return [a for a in rows if valid(a)]
+
+
 @router.get("/alerts")
 def list_alerts(status: str | None = None, severity: str | None = None,
                 category: str | None = None,
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    base = db.query(RiskAlert).filter(RiskAlert.company_id == user.company_id)
+    # 기본 목록·집계는 현재 유효한 위험만 — 해소(resolved)된 알림과
+    # 식별자 없는 레거시 샘플 알림(related_type='')은 제외한다.
+    base = db.query(RiskAlert).filter(
+        RiskAlert.company_id == user.company_id,
+        RiskAlert.status != "resolved",
+        RiskAlert.related_type != "",
+    )
+    # ERP 위험 탐지가 이 기업에 대해 실행될 수 없는 경우 risk:erp:* 알림은 이 환경의
+    # 산출물이 아니므로(외부/테스트 유입분) 목록에서 제외한다 — 탐지 가드와 동일 조건.
+    if not _erp_risk_scan_permitted(db, user.company_id):
+        base = base.filter(~RiskAlert.related_type.startswith("risk:erp:"))
     all_rows = base.order_by(RiskAlert.created_at.desc()).all()
+    all_rows = _filter_current_news_alerts(db, user.company_id, all_rows)
     unread = sum(a.status == "unread" for a in all_rows)
     acknowledged = len(all_rows) - unread
     urgent = sum(a.status == "unread" and a.severity in ("심각", "위험") for a in all_rows)
     major = sum(a.status != "acknowledged" and a.severity in ("심각", "위험", "주의") for a in all_rows)
-    q = base
-    if status:
-        q = q.filter(RiskAlert.status == status)
-    if severity:
-        q = q.filter(RiskAlert.severity == severity)
-    if category:
-        q = q.filter(RiskAlert.category == category)
-    rows = q.order_by(RiskAlert.created_at.desc()).all()
+    rows = [a for a in all_rows
+            if (not status or a.status == status)
+            and (not severity or a.severity == severity)
+            and (not category or a.category == category)]
     rows.sort(key=lambda a: (SEVERITY_ORDER.get(a.severity, 9),
                              -(a.created_at.timestamp() if a.created_at else 0)))
     last_job = db.query(AnalysisJob).filter(

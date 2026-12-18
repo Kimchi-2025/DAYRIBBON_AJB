@@ -64,12 +64,15 @@ def test_finance_failure_does_not_block_internal_analysis(client, db, owner_head
         "data_preferences": {"include_internal": True, "include_erp": False,
                              "allow_generated_data": True, "include_external": True}})
     monkeypatch.setattr(FinanceMarketProvider, "_get", lambda self, path, params=None: (None, "error"))
+    # 뉴스 분석은 _get이 아닌 existing_event_analysis(별도 읽기 경로)가 채운다.
+    monkeypatch.setattr(FinanceMarketProvider, "existing_event_analysis",
+                        lambda self, **kwargs: {"status": "error", "count": 0, "events": []})
     response = client.get("/api/management-analysis/summary?as_of=2026-12-02", headers=owner_headers)
     assert response.status_code == 200
     body = response.json()
     assert body["financial"]["value"] is not None
     assert body["external_environment"]["status"] == "error"
-    assert body["external_environment"]["news"]["status"] == "not_connected"
+    assert body["external_environment"]["news"]["status"] == "error"
     db.expire_all()
     settings = db.get(CompanyAnalysisSettings, 1)
     settings.data_preferences = {}

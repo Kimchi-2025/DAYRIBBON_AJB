@@ -2,6 +2,11 @@ from datetime import date
 
 from sqlalchemy import or_
 
+# 데모 이벤트가 시장 시계열에 주입하는 테스트 데이터의 source 식별자.
+# 위험 평가 경로는 이 source의 행을 제외해 테스트 데이터가 정상적인
+# 경영 위험 평가에 섞이지 않게 한다. 시드 데모 데이터는 별도 source를 쓴다.
+DEMO_EVENT_SERIES_SOURCE = "(데모) 이벤트 생성"
+
 
 def company_or_common(column, company_id):
     """공통 외부 데이터(company_id=NULL)와 기업 전용 데이터를 함께 조회하는 필터.
