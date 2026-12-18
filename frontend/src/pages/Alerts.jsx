@@ -34,7 +34,9 @@ export default function Alerts() {
 
   const load = () => {
     setLoading(true); setError('')
-    Promise.all([api('/api/alerts'), api('/api/notifications'), api('/api/demo-events')])
+    // 데모 이벤트는 DEMO_EVENTS_ENABLED=1 환경에만 라우터가 등록된다 — 운영에서는
+    // 404가 정상이므로 이 요청 실패가 알림 목록 로드를 막지 않게 개별 처리한다.
+    Promise.all([api('/api/alerts'), api('/api/notifications'), api('/api/demo-events').catch(() => null)])
       .then(([a, n, e]) => { setAlerts(a); setNotifs(n); setEvents(e) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
