@@ -48,6 +48,15 @@ def _check_duplicate_bno(db: Session, bno: str, exclude_id: int | None = None) -
         raise HTTPException(409, "이미 등록된 사업자등록번호입니다. 같은 사업자의 워크스페이스가 존재합니다.")
 
 
+def _verify_cmp(key: str, value) -> str:
+    """사업자 정보 변경 감지용 비교값 — 저장 형식으로 정규화해 형식만 다른 동일 값은 변경으로 보지 않는다."""
+    if key == "business_number":
+        return normalize_business_number(value)
+    if key == "opening_date":
+        return normalize_opening_date(value)
+    return (value or "").strip()
+
+
 def company_dict(c: Company) -> dict:
     return {
         "id": c.id, "name": c.name, "industry": c.industry, "size": c.size,
@@ -237,13 +246,18 @@ def update_company(body: CompanyUpdate, user: User = Depends(require_write),
         raise HTTPException(404, "소속 기업이 없습니다.")
     data = body.model_dump(exclude_unset=True)
     if "business_number" in data or "corporate_number" in data:
-        data["business_number"] = normalize_business_number(data.get("business_number") or c.business_number)
+        data["business_number"] = normalize_business_number(data.get("business_number") or c.business_number) or None
         data["corporate_number"] = normalize_business_number(data.get("corporate_number") or c.corporate_number)
+    # 사업자 정보가 실제로 바뀐 경우에만 재검증 — 전체 폼을 보내는 설정 저장에서
+    # 값이 동일하면 국세청 재확인을 생략한다(사업자번호 미등록 기업도 설정 저장 가능).
+    verify_keys = {"business_number", "representative_name", "opening_date"}
+    needs_verify = any(
+        k in data and _verify_cmp(k, data[k]) != _verify_cmp(k, getattr(c, k))
+        for k in verify_keys)
     for k, v in data.items():
         setattr(c, k, v)
     # 사업자등록번호가 바뀌면 재검증 — 정상 확인 시 승인 상태 갱신
-    verify_keys = {"business_number", "representative_name", "opening_date"}
-    if verify_keys & set(data):
+    if needs_verify:
         if not valid_business_checksum(c.business_number):
             raise HTTPException(400, "사업자등록번호 형식이 올바르지 않습니다. 숫자 10자리의 실제 번호인지 확인해 주세요.")
         if not normalize_opening_date(c.opening_date):
