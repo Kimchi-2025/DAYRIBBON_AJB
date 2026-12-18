@@ -552,7 +552,9 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
   const [serverComparison, setServerComparison] = useState(null);
   const [multiData, setMultiData] = useState(null);
   const [yieldData, setYieldData] = useState(null);
-  const [comparisonStarted, setComparisonStarted] = useState(false);
+  // 최초 진입부터 기본 선택(한국 증시·1년)으로 자동 조회한다.
+  const [comparisonStarted, setComparisonStarted] = useState(true);
+  const [comparisonLoading, setComparisonLoading] = useState(true);
   const preset = COMPARISON_GROUPS[group];
   const cryptoGroup = group === 'crypto';
   const crypto = cryptoGroup && (markets.BTCUSDT?.resolution === '1s' || MARKETS.BTCUSDT?.cadence === '1초 집계');
@@ -565,27 +567,31 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
   useEffect(() => {
     if (!comparisonStarted || group === 'krx' || cryptoGroup || group === 'treasury') return;
     let active = true;
+    setComparisonLoading(true);
     financeApi.marketComparison(preset.ids[0], preset.ids[1], days).then(data => {
-      if (active) setServerComparison({key: comparisonKey, data});
-    }).catch(e => {if (active) setServerComparison({key: comparisonKey, data: null, error: e.message});});
+      if (active) {setServerComparison({key: comparisonKey, data}); setComparisonLoading(false);}
+    }).catch(e => {if (active) {setServerComparison({key: comparisonKey, data: null, error: e.message}); setComparisonLoading(false);}});
     return () => {active = false;};
   }, [comparisonKey, comparisonStarted]);
   useEffect(() => {
     if (!comparisonStarted || group !== 'treasury') return;
     let active = true;
+    setComparisonLoading(true);
     Promise.all(preset.ids.map(id => financeApi.indicatorSeries(id))).then(rows => {
-      if (active) setYieldData({key: group, series: Object.fromEntries(preset.ids.map((id, index) => [id, rows[index]]))});
-    }).catch(() => {if (active) setYieldData({key: group, series: null});});
+      if (active) {setYieldData({key: group, series: Object.fromEntries(preset.ids.map((id, index) => [id, rows[index]]))}); setComparisonLoading(false);}
+    }).catch(() => {if (active) {setYieldData({key: group, series: null}); setComparisonLoading(false);}});
     return () => {active = false;};
   }, [group, comparisonStarted]);
   const selectedKey = ids.join('|');
   useEffect(() => {
     if (!comparisonStarted || (addedIds.length === 0 && group !== 'krx' && !cryptoGroup)) return;
     let active = true;
+    setComparisonLoading(true);
     Promise.allSettled(ids.map(id => financeApi.marketSeries(id, '1d', {max_points: 450, view: 'line'}))).then(rows => {
       if (!active) return;
       const series = Object.fromEntries(ids.flatMap((id, index) => rows[index].status === 'fulfilled' ? [[id, rows[index].value]] : []));
       setMultiData({key: selectedKey, series: Object.keys(series).length ? series : null});
+      setComparisonLoading(false);
     });
     return () => {active = false;};
   }, [selectedKey, crypto, cryptoGroup, group, comparisonStarted]);
@@ -626,13 +632,14 @@ const ComparisonPanel = React.memo(function ComparisonPanel({markets, catalog}) 
         {candidates.map(item => <option key={item.id} value={item.id}>{item.name} ({item.id})</option>)}
       </select><span className="text-[11px] text-slate-500">{ids.length}/4 · {priceMode ? '같은 관측일이 2개 이상인 가격 자산만 표시' : '같은 정의의 추가 미국 국채 금리 데이터 없음'}</span>
     </div>
-    {!comparisonStarted && <button type="button" onClick={() => setComparisonStarted(true)} className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">비교 데이터 조회</button>}
+    {/* comparisonStarted는 초기값 true — 최초 진입부터 자동 조회하므로 별도 시작 버튼은 표시하지 않는다. */}
     {result ? <><div className="mt-3 flex flex-wrap gap-3" role="group" aria-label="비교 차트 범례">{names.map((name, index) => {const id = ids[index]; const visible = shown[id] !== false; return <span key={id} className="flex items-center gap-1"><button onClick={() => setShown(current => ({...current, [id]: !visible}))} aria-pressed={visible} className={`flex items-center gap-1.5 text-xs font-semibold ${visible ? 'text-slate-800' : 'text-slate-400 line-through'}`}><span className="h-2.5 w-2.5 rounded-full" style={{backgroundColor: COMPARISON_COLORS[index]}}/>{name}</button>{index > 1 && <button onClick={() => setAddedIds(current => current.filter(value => value !== id))} aria-label={`${name} 비교에서 제거`} className="text-xs text-slate-400 hover:text-slate-700">×</button>}</span>;})}</div>
       <div className="mt-2 h-[260px] w-full"><ResponsiveContainer width="100%" height="100%"><LineChart data={result.rows} margin={{top: 12, right: 14, bottom: 4, left: 2}}><CartesianGrid stroke="#e2e8f0" vertical={false} strokeDasharray="3 5"/><XAxis dataKey="time" tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => seconds ? new Date(value).toLocaleTimeString('ko-KR', {timeZone: 'Asia/Seoul', hour12: false}) : String(value).slice(5)} minTickGap={30} tickLine={false}/><YAxis width={58} tick={{fontSize: 10, fill: '#64748b'}} tickFormatter={value => `${number(value)}%`} tickLine={false} domain={['auto', 'auto']}/><Tooltip cursor={{stroke: '#94a3b8', strokeDasharray: '3 3'}} labelFormatter={value => timeText(value)} formatter={(value, name) => [priceMode ? signed(value) : `${number(value)}%`, name]} contentStyle={{fontSize: 11, borderRadius: 8}}/>{ids.map((id, index) => shown[id] !== false && <Line key={id} name={names[index]} dataKey={`v${index}`} stroke={COMPARISON_COLORS[index]} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false}/>)}</LineChart></ResponsiveContainer></div>
       <p className="mt-2 text-[11px] leading-4 text-slate-500">{priceMode ? '정규화: (관측 가격 ÷ 기준일 가격 − 1) × 100.' : '금리 수준 원값 비교. 두 만기의 차이는 %p입니다.'} {seconds && '1초 관측 공백은 연결하지 않습니다.'}</p></> : <p className="flex h-[260px] items-center justify-center text-center text-xs text-slate-500">{serverComparison?.key === comparisonKey && serverComparison.error
       ? (/not supported/i.test(serverComparison.error)
         ? 'Finance에서 지원하지 않는 비교 조합입니다. 다른 그룹 또는 지표를 선택하세요.'
         : `비교 데이터 조회 실패 · ${serverComparison.error}`)
+      : comparisonLoading ? '비교 데이터를 조회하고 있습니다.'
       : '해당 기간에 선택 지표의 공통 관측 시점이 2개 미만이거나 조회할 수 없습니다.'}</p>}
     {priceMode && final?.v0 != null && final?.v1 != null && <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">최종 변화율 {names[0]} {signed(final.v0)} · {names[1]} {signed(final.v1)} · 차이 {signed(final.v0 - final.v1, ' %p')}</p>}
   </Panel>;
